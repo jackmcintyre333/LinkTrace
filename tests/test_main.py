@@ -12,7 +12,7 @@ def test_healthcheck(tmp_path):
         assert response.json() == {"status": "ok"}
 
 
-def test_create_link_check(tmp_path):
+def test_create_link_check_success(tmp_path):
     db_path = tmp_path / "test.db"
     with TestClient(create_app(f"sqlite:///{db_path}")) as client:
         response = client.post("/link-checks", json={"url": "https://example.com"})

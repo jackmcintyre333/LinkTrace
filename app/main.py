@@ -2,9 +2,10 @@ import os
 from contextlib import asynccontextmanager
 from typing import Generator
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, HttpUrl
 from sqlalchemy import create_engine
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .models import Base, LinkCheck
@@ -52,9 +53,13 @@ def create_app(database_url: str | None = None) -> FastAPI:
     @app.post("/link-checks", response_model=LinkCheckResponse)
     def create_link_check(payload: LinkCheckCreate, db: Session = Depends(get_db)) -> LinkCheckResponse:
         record = LinkCheck(url=str(payload.url))
-        db.add(record)
-        db.commit()
-        db.refresh(record)
+        try:
+            db.add(record)
+            db.commit()
+            db.refresh(record)
+        except SQLAlchemyError as exc:
+            db.rollback()
+            raise HTTPException(status_code=500, detail="Database write failed") from exc
         return LinkCheckResponse(id=record.id, url=record.url)
 
     return app
