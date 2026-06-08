@@ -1,0 +1,107 @@
+from datetime import UTC, datetime
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.connection import Connection
+from app.models.enums import ConnectionStatus
+from app.schemas.connection import ConnectionCreate, ConnectionUpdate
+from app.services.reminder import default_followup_date
+
+
+def _normalize_url(url: str | None) -> str | None:
+    return str(url) if url is not None else None
+
+
+def get_connection(db: Session, user_id: UUID, connection_id: UUID) -> Connection | None:
+    stmt = select(Connection).where(
+        Connection.id == connection_id,
+        Connection.user_id == user_id,
+        Connection.deleted_at.is_(None),
+    )
+    return db.scalar(stmt)
+
+
+def list_connections(db: Session, user_id: UUID) -> list[Connection]:
+    stmt = (
+        select(Connection)
+        .where(Connection.user_id == user_id, Connection.deleted_at.is_(None))
+        .order_by(Connection.updated_at.desc())
+    )
+    return list(db.scalars(stmt).all())
+
+
+def create_connection(db: Session, user_id: UUID, payload: ConnectionCreate) -> Connection:
+    connection = Connection(
+        user_id=user_id,
+        first_name=payload.first_name,
+        last_name=payload.last_name,
+        email=str(payload.email) if payload.email else None,
+        phone_number=payload.phone_number,
+        linkedin_url=_normalize_url(payload.linkedin_url),
+        job_title=payload.job_title,
+        company=payload.company,
+        status=payload.status.value,
+        source=payload.source,
+        notes_summary=payload.notes_summary,
+    )
+    if payload.status == ConnectionStatus.CONNECTED:
+        connection.next_followup_at = default_followup_date()
+    db.add(connection)
+    db.commit()
+    db.refresh(connection)
+    return connection
+
+
+def update_connection(
+    db: Session,
+    connection: Connection,
+    payload: ConnectionUpdate,
+) -> Connection:
+    data = payload.model_dump(exclude_unset=True)
+    previous_status = connection.status
+
+    if "email" in data and data["email"] is not None:
+        data["email"] = str(data["email"])
+    if "linkedin_url" in data and data["linkedin_url"] is not None:
+        data["linkedin_url"] = str(data["linkedin_url"])
+    if "status" in data and data["status"] is not None:
+        data["status"] = data["status"].value
+
+    for key, value in data.items():
+        setattr(connection, key, value)
+
+    new_status = connection.status
+    if (
+        new_status == ConnectionStatus.CONNECTED.value
+        and previous_status != ConnectionStatus.CONNECTED.value
+        and connection.next_followup_at is None
+    ):
+        connection.next_followup_at = default_followup_date()
+
+    db.commit()
+    db.refresh(connection)
+    return connection
+
+
+def soft_delete_connection(db: Session, connection: Connection) -> None:
+    connection.deleted_at = datetime.now(UTC)
+    db.commit()
+
+
+def mark_contacted(
+    db: Session,
+    connection: Connection,
+    contacted_at: datetime | None = None,
+    schedule_followup: bool = True,
+) -> Connection:
+    when = contacted_at or datetime.now(UTC)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    connection.last_contacted_at = when
+    if schedule_followup:
+        connection.next_followup_at = default_followup_date(when)
+    db.commit()
+    db.refresh(connection)
+    return connection

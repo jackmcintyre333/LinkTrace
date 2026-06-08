@@ -1,0 +1,55 @@
+from collections.abc import Generator
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.auth.jwt import decode_access_token
+from app.db.session import get_db as _yield_db_session
+from app.models.user import User
+
+security = HTTPBearer()
+_session_factory: sessionmaker | None = None
+
+
+def configure_session_factory(session_factory: sessionmaker) -> None:
+    global _session_factory
+    _session_factory = session_factory
+
+
+def get_db() -> Generator[Session, None, None]:
+    if _session_factory is None:
+        raise RuntimeError("Database not configured. Call configure_session_factory first.")
+    yield from _yield_db_session(_session_factory)
+
+
+DbSession = Annotated[Session, Depends(get_db)]
+
+
+def get_current_user_id(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+) -> UUID:
+    user_id = decode_access_token(credentials.credentials)
+    if user_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user_id
+
+
+CurrentUserId = Annotated[UUID, Depends(get_current_user_id)]
+
+
+def get_current_user(user_id: CurrentUserId, db: DbSession) -> User:
+    user = db.scalar(select(User).where(User.id == user_id))
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
