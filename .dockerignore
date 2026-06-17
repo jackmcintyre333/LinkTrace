@@ -1,0 +1,14 @@
+.git
+.github
+.venv
+.env
+__pycache__
+*.pyc
+.pytest_cache
+*.db
+linktrace.db
+htmlcov
+.coverage
+dist
+build
+*.egg-info

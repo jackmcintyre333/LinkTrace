@@ -5,42 +5,41 @@ on:
   pull_request:
 
 jobs:
-  build-and-test:
+  docker-build-and-test:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_DB: linktrace
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      - name: Build images
+        run: docker compose build
 
-      - name: Install dependencies
-        run: pip install -r requirements.txt
+      - name: Start database and API
+        run: docker compose up -d db api
 
-      - name: Build application
-        run: python -m compileall app
+      - name: Wait for API health
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/health; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "API did not become healthy in time"
+          docker compose logs api
+          exit 1
 
-      - name: Run tests
-        env:
-          DATABASE_URL: postgresql+psycopg://postgres@localhost:5432/linktrace
-        run: pytest
+      - name: Run unit tests
+        run: docker compose --profile test run --rm test
+
+      - name: Run smoke tests
+        run: docker compose --profile test run --rm smoke
+
+      - name: Tear down containers, volumes, and local images
+        if: always()
+        run: |
+          docker compose --profile test down -v --rmi local --remove-orphans
+          docker builder prune -f

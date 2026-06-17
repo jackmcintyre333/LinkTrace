@@ -47,6 +47,64 @@ If you use **Docker** from this repo, the URL is already correct in `.env.exampl
 
 If port 5432 is already taken by another Postgres instance, stop that service or change the port in `docker-compose.yml` and update `DATABASE_URL` accordingly.
 
+## Run with Docker (full stack)
+
+Requires **Docker Desktop** running.
+
+```powershell
+# Build and start API + Postgres
+docker compose up --build
+
+# API docs: http://localhost:8000/docs
+```
+
+Services:
+| Service | Purpose |
+|---------|---------|
+| `db` | Postgres 16 |
+| `api` | FastAPI app (runs migrations on startup) |
+
+### Run tests inside Docker
+
+```powershell
+# Full test pipeline (build, start API, pytest + smoke test)
+.\scripts\docker_test.ps1
+
+# Or step by step:
+docker compose up -d --build db api
+docker compose --profile test run --rm test    # unit tests (pytest)
+docker compose --profile test run --rm smoke   # API smoke tests
+```
+
+### Stop and clean up
+
+```powershell
+# Stop containers
+docker compose down
+
+# Stop containers + delete database volume + remove built images
+docker compose --profile test down -v --rmi local --remove-orphans
+```
+
+### View running containers and images
+
+```powershell
+docker compose ps
+docker ps
+docker images
+```
+
+## CI (GitHub Actions)
+
+On every push/PR, `.github/workflows/ci.yml`:
+
+1. Builds Docker images from `Dockerfile`
+2. Starts `db` + `api`
+3. Runs `pytest` in a test container
+4. Runs `scripts/smoke_test.py` against the API
+5. Tears down containers, volumes, and local images
+
+
 API docs: http://127.0.0.1:8000/docs
 
 ## API overview

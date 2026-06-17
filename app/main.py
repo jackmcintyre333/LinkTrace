@@ -6,7 +6,7 @@ from app.api.deps import configure_session_factory
 from app.api.routes import auth, connections, reminders
 from app.db.session import build_session_factory, create_engine_for_url, init_db
 
-
+## Initialize the FAST API app
 def create_app(database_url: str | None = None) -> FastAPI:
     engine = create_engine_for_url(database_url)
     session_factory = build_session_factory(engine)
