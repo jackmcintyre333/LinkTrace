@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
-import type { InteractionCreate, InteractionType } from "../types";
+import type { InteractionCreate, LoggableInteractionType } from "../types";
 
-const INTERACTION_TYPES: { value: InteractionType; label: string }[] = [
+const INTERACTION_TYPES: { value: LoggableInteractionType; label: string }[] = [
   { value: "outreach", label: "Outreach" },
   { value: "linkedin", label: "LinkedIn" },
   { value: "email", label: "Email" },
@@ -63,7 +63,7 @@ export function InteractionForm({ onSubmit }: InteractionFormProps) {
             onChange={(e) =>
               setForm((prev) => ({
                 ...prev,
-                interaction_type: e.target.value as InteractionType,
+                interaction_type: e.target.value as LoggableInteractionType,
               }))
             }
             className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"

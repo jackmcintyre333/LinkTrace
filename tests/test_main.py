@@ -88,7 +88,11 @@ def test_connection_happy_path(client, auth_headers):
         headers=auth_headers,
     )
     assert history.status_code == 200
-    assert len(history.json()) == 1
+    # Newest first: the meeting, the manual status edit, then the creation entry.
+    entries = history.json()
+    assert [e["interaction_type"] for e in entries] == ["meeting", "status_change", "status_change"]
+    assert (entries[1]["status_from"], entries[1]["status_to"]) == ("not_connected", "connected")
+    assert (entries[2]["status_from"], entries[2]["status_to"]) == (None, "not_connected")
 
 
 def test_six_month_reminder_on_connected_status(client, auth_headers):
@@ -158,3 +162,85 @@ def test_soft_delete_hides_connection(client, auth_headers):
 def test_unauthenticated_requests_rejected(client):
     response = client.get("/connections")
     assert response.status_code == 403
+
+
+def _history(client, auth_headers, connection_id):
+    response = client.get(f"/connections/{connection_id}/interactions", headers=auth_headers)
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_status_edits_are_recorded_with_their_followup(client, auth_headers):
+    connection = client.post(
+        "/connections", headers=auth_headers, json={"first_name": "Ria"}
+    ).json()
+
+    updated = client.put(
+        f"/connections/{connection['id']}", headers=auth_headers, json={"status": "connected"}
+    ).json()
+
+    latest = _history(client, auth_headers, connection["id"])[0]
+    assert latest["interaction_type"] == "status_change"
+    assert (latest["status_from"], latest["status_to"]) == ("not_connected", "connected")
+    assert latest["followup_reminder_date"] == updated["next_followup_at"]
+
+
+def test_non_status_edits_add_no_history(client, auth_headers):
+    connection = client.post(
+        "/connections", headers=auth_headers, json={"first_name": "Lee", "status": "pending"}
+    ).json()
+    client.put(
+        f"/connections/{connection['id']}", headers=auth_headers, json={"company": "Acme"}
+    )
+    client.put(
+        f"/connections/{connection['id']}", headers=auth_headers, json={"status": "pending"}
+    )
+    assert len(_history(client, auth_headers, connection["id"])) == 1
+
+
+def test_interaction_records_the_status_move_it_caused(client, auth_headers):
+    connection = client.post(
+        "/connections", headers=auth_headers, json={"first_name": "Kai", "status": "pending"}
+    ).json()
+
+    logged = client.post(
+        f"/connections/{connection['id']}/interactions",
+        headers=auth_headers,
+        json={"interaction_type": "call", "message": "Said yes to a coffee."},
+    )
+    assert logged.status_code == 201
+    entry = logged.json()
+    assert (entry["status_from"], entry["status_to"]) == ("pending", "connected")
+
+    refreshed = client.get(f"/connections/{connection['id']}", headers=auth_headers).json()
+    assert entry["followup_reminder_date"] == refreshed["next_followup_at"]
+
+    # The event carries the move itself; no separate status_change row.
+    assert [e["interaction_type"] for e in _history(client, auth_headers, connection["id"])] == [
+        "call",
+        "status_change",
+    ]
+
+
+def test_interaction_with_already_connected_person_has_no_status_move(client, auth_headers):
+    connection = client.post(
+        "/connections", headers=auth_headers, json={"first_name": "Mo", "status": "connected"}
+    ).json()
+    entry = client.post(
+        f"/connections/{connection['id']}/interactions",
+        headers=auth_headers,
+        json={"interaction_type": "email"},
+    ).json()
+    assert entry["status_from"] is None and entry["status_to"] is None
+
+
+def test_status_change_cannot_be_logged_by_client(client, auth_headers):
+    connection = client.post(
+        "/connections", headers=auth_headers, json={"first_name": "Sam"}
+    ).json()
+    response = client.post(
+        f"/connections/{connection['id']}/interactions",
+        headers=auth_headers,
+        json={"interaction_type": "status_change"},
+    )
+    assert response.status_code == 422

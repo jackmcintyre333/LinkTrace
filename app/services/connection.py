@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models.connection import Connection
 from app.models.enums import ConnectionStatus
 from app.schemas.connection import ConnectionCreate, ConnectionUpdate
+from app.services.interaction import record_status_change
 from app.services.reminder import default_followup_date
 
 
@@ -58,6 +59,9 @@ def create_connection(db: Session, user_id: UUID, payload: ConnectionCreate) -> 
     if payload.status == ConnectionStatus.CONNECTED:
         connection.next_followup_at = default_followup_date()
     db.add(connection)
+    db.flush()  # assigns connection.id for the history row
+    # First history entry: when this person entered the network, and as what.
+    record_status_change(db, connection, None, connection.status)
     db.commit()
     db.refresh(connection)
     return connection
@@ -88,6 +92,9 @@ def update_connection(
         and connection.next_followup_at is None
     ):
         connection.next_followup_at = default_followup_date()
+
+    if new_status != previous_status:
+        record_status_change(db, connection, previous_status, new_status)
 
     db.commit()
     db.refresh(connection)

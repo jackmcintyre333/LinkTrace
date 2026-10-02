@@ -181,7 +181,11 @@ export function ConnectionDetailPage() {
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm font-medium capitalize text-slate-900">
-                        {i.interaction_type.replace("_", " ")}
+                        {i.interaction_type === "status_change"
+                          ? i.status_from
+                            ? "Status changed"
+                            : "Added to network"
+                          : i.interaction_type.replace("_", " ")}
                         {i.outreach_method && (
                           <span className="font-normal text-slate-500">
                             {" "}
@@ -193,6 +197,19 @@ export function ConnectionDetailPage() {
                         {formatDateTime(i.interaction_date)}
                       </p>
                     </div>
+                    {i.status_to && (
+                      <p className="mt-2 flex items-center gap-2 text-xs">
+                        {i.status_from && (
+                          <>
+                            <StatusBadge status={i.status_from} />
+                            <span aria-hidden="true" className="text-slate-400">
+                              →
+                            </span>
+                          </>
+                        )}
+                        <StatusBadge status={i.status_to} />
+                      </p>
+                    )}
                     {i.message && (
                       <p className="mt-2 text-sm text-slate-600">{i.message}</p>
                     )}

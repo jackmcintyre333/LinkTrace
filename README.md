@@ -16,7 +16,32 @@ Backend-first personal networking CRM. Track connections, interaction history, f
 |-------|---------|
 | `users` | Account + auth |
 | `connections` | People in your network (soft-deleted, not destroyed) |
-| `interactions` | Auditable timeline of outreach and conversations |
+| `interactions` | Append-only timeline of conversations and status changes |
+
+### Status history
+
+Every status change is recorded in `interactions`, so you can always answer
+"when did I connect with this person, and how?"
+
+| What happened | What gets written |
+|---------------|-------------------|
+| Connection created | A `status_change` row, `status_from` NULL → initial status ("added to network") |
+| Status edited via `PUT /connections/{id}` | A `status_change` row, old → new status |
+| Interaction logged that connects someone | The interaction row itself carries `status_from` → `connected` |
+| Edit that leaves status unchanged | Nothing |
+
+Each row also stores the `followup_reminder_date` it scheduled. Clients cannot
+submit `status_change` entries themselves (422).
+
+```sql
+-- When did I connect with each person, and through what?
+SELECT c.first_name, i.interaction_date, i.interaction_type
+FROM interactions i JOIN connections c ON c.id = i.connection_id
+WHERE i.status_to = 'connected';
+```
+
+Connections that existed before migration `003` have no status history; it
+was never captured, and backfilling would invent dates.
 
 ### Guarantees enforced by the database
 
@@ -30,6 +55,8 @@ The schema does not rely on application code to stay consistent:
 | `uq_connections_user_linkedin` | Two live connections sharing one LinkedIn profile (case- and whitespace-insensitive, ignores soft-deleted rows). |
 | `ck_interactions_type` / `ck_interactions_direction` | Unknown interaction types or directions. |
 | `ON DELETE CASCADE` | Orphaned connections or interactions after a user is deleted. |
+| `interactions_append_only` trigger | Editing history after the fact. `UPDATE` on `interactions` is rejected; log a new entry instead. Deletes still work, so cascades are unaffected. |
+| `ck_interactions_status_*` | A status move with no destination, a typo'd status, or a "move" from a status to itself. |
 
 Violations surface as **409 Conflict** from the API, not 500.
 

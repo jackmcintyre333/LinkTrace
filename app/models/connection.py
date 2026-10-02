@@ -65,6 +65,8 @@ class Connection(Base, TimestampMixin):
         # Two FK paths exist to interactions (connection_id, and the composite
         # (connection_id, user_id) tenant guard), so name the one to join on.
         foreign_keys="Interaction.connection_id",
+        cascade="all, delete",
+        passive_deletes=True,
     )
 
     __table_args__ = (

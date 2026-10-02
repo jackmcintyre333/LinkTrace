@@ -7,7 +7,12 @@ export type InteractionType =
   | "message"
   | "linkedin"
   | "email"
-  | "other";
+  | "other"
+  // Written by the API when status changes outside a logged interaction.
+  // Never sent by the client.
+  | "status_change";
+
+export type LoggableInteractionType = Exclude<InteractionType, "status_change">;
 
 export type InteractionDirection = "outbound" | "inbound";
 
@@ -62,11 +67,13 @@ export interface Interaction {
   message: string | null;
   interaction_date: string;
   followup_reminder_date: string | null;
+  status_from: ConnectionStatus | null;
+  status_to: ConnectionStatus | null;
   created_at: string;
 }
 
 export interface InteractionCreate {
-  interaction_type: InteractionType;
+  interaction_type: LoggableInteractionType;
   direction?: InteractionDirection | null;
   outreach_method?: string | null;
   message?: string | null;

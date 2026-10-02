@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.enums import InteractionDirection, InteractionType
 
@@ -18,6 +18,16 @@ class InteractionCreate(BaseModel):
         description="When true, updates last_contacted_at and may schedule follow-up on the connection.",
     )
 
+    @field_validator("interaction_type")
+    @classmethod
+    def reject_system_types(cls, value: InteractionType) -> InteractionType:
+        if value == InteractionType.STATUS_CHANGE:
+            raise ValueError(
+                "status_change entries are recorded automatically; "
+                "change the connection's status with PUT /connections/{id} instead"
+            )
+        return value
+
 
 class InteractionResponse(BaseModel):
     id: UUID
@@ -28,6 +38,8 @@ class InteractionResponse(BaseModel):
     message: str | None
     interaction_date: datetime
     followup_reminder_date: datetime | None
+    status_from: str | None
+    status_to: str | None
     created_at: datetime
 
     model_config = {"from_attributes": True}
