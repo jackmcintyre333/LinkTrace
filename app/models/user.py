@@ -15,5 +15,12 @@ class User(Base, TimestampMixin):
     first_name: Mapped[str | None] = mapped_column(String(100))
     last_name: Mapped[str | None] = mapped_column(String(100))
 
-    connections = relationship("Connection", back_populates="user")
-    interactions = relationship("Interaction", back_populates="user")
+    # passive_deletes hands child cleanup to the database's ON DELETE CASCADE.
+    # Without it, deleting a user makes SQLAlchemy first UPDATE every child row
+    # to user_id = NULL, which violates NOT NULL and the append-only trigger.
+    connections = relationship(
+        "Connection", back_populates="user", cascade="all, delete", passive_deletes=True
+    )
+    interactions = relationship(
+        "Interaction", back_populates="user", cascade="all, delete", passive_deletes=True
+    )

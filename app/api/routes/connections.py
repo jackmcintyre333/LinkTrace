@@ -1,6 +1,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import CurrentUserId, DbSession
 from app.schemas.connection import (
@@ -26,13 +27,41 @@ async def enrich_linkedin(
     return await enrich_from_linkedin(str(payload.linkedin_url))
 
 
+DUPLICATE_LINKEDIN_DETAIL = (
+    "A connection with this LinkedIn URL already exists. "
+    "Update that connection instead of creating a duplicate."
+)
+
+
+def _conflict(exc: IntegrityError) -> HTTPException:
+    """Translate a database constraint violation into a client-facing error.
+
+    Without this the unique index on (user_id, linkedin_url) surfaces as a
+    500, which blames the server for what is really a bad request.
+    """
+    text = str(getattr(exc, "orig", exc))
+    if "uq_connections_user_linkedin" in text:
+        detail = DUPLICATE_LINKEDIN_DETAIL
+    elif "ck_connections_identifiable" in text:
+        detail = "A connection needs at least a name, email, or LinkedIn URL."
+    elif "ck_connections_status" in text:
+        detail = "Unknown status value."
+    else:
+        detail = "Request conflicts with existing data."
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+
+
 @router.post("", response_model=ConnectionResponse, status_code=status.HTTP_201_CREATED)
 def create_connection(
     payload: ConnectionCreate,
     db: DbSession,
     user_id: CurrentUserId,
 ) -> ConnectionResponse:
-    connection = connection_service.create_connection(db, user_id, payload)
+    try:
+        connection = connection_service.create_connection(db, user_id, payload)
+    except IntegrityError as exc:
+        db.rollback()
+        raise _conflict(exc) from exc
     return ConnectionResponse.model_validate(connection)
 
 
@@ -64,7 +93,11 @@ def update_connection(
     connection = connection_service.get_connection(db, user_id, connection_id)
     if connection is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found")
-    updated = connection_service.update_connection(db, connection, payload)
+    try:
+        updated = connection_service.update_connection(db, connection, payload)
+    except IntegrityError as exc:
+        db.rollback()
+        raise _conflict(exc) from exc
     return ConnectionResponse.model_validate(updated)
 
 

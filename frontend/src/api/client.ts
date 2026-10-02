@@ -1,0 +1,137 @@
+import type {
+  Connection,
+  ConnectionCreate,
+  ConnectionUpdate,
+  Interaction,
+  InteractionCreate,
+  LinkedInEnrichResponse,
+  ReminderItem,
+  TokenResponse,
+  User,
+} from "../types";
+
+const API_BASE = import.meta.env.VITE_API_URL ?? "/api";
+
+class ApiError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function getToken(): string | null {
+  return localStorage.getItem("linktrace_token");
+}
+
+export function setToken(token: string | null): void {
+  if (token) {
+    localStorage.setItem("linktrace_token", token);
+  } else {
+    localStorage.removeItem("linktrace_token");
+  }
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  auth = true,
+): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(options.headers as Record<string, string>),
+  };
+
+  if (auth) {
+    const token = getToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  }
+
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers,
+  });
+
+  if (!response.ok) {
+    let message = response.statusText;
+    try {
+      const body = (await response.json()) as { detail?: string | { msg: string }[] };
+      if (typeof body.detail === "string") {
+        message = body.detail;
+      } else if (Array.isArray(body.detail)) {
+        message = body.detail.map((d) => d.msg).join(", ");
+      }
+    } catch {
+      // use statusText
+    }
+    throw new ApiError(response.status, message);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return response.json() as Promise<T>;
+}
+
+export const api = {
+  register: (data: {
+    email: string;
+    password: string;
+    first_name?: string;
+    last_name?: string;
+  }) =>
+    request<User>("/auth/register", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }, false),
+
+  login: (email: string, password: string) =>
+    request<TokenResponse>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }, false),
+
+  me: () => request<User>("/auth/me"),
+
+  listConnections: () => request<Connection[]>("/connections"),
+
+  getConnection: (id: string) => request<Connection>(`/connections/${id}`),
+
+  createConnection: (data: ConnectionCreate) =>
+    request<Connection>("/connections", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateConnection: (id: string, data: ConnectionUpdate) =>
+    request<Connection>(`/connections/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+
+  deleteConnection: (id: string) =>
+    request<void>(`/connections/${id}`, { method: "DELETE" }),
+
+  enrichLinkedIn: (linkedin_url: string) =>
+    request<LinkedInEnrichResponse>("/connections/enrich", {
+      method: "POST",
+      body: JSON.stringify({ linkedin_url }),
+    }),
+
+  listInteractions: (connectionId: string) =>
+    request<Interaction[]>(`/connections/${connectionId}/interactions`),
+
+  createInteraction: (connectionId: string, data: InteractionCreate) =>
+    request<Interaction>(`/connections/${connectionId}/interactions`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  upcomingReminders: () => request<ReminderItem[]>("/reminders/upcoming"),
+};
+
+export { ApiError };

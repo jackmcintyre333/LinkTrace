@@ -119,7 +119,18 @@ def main() -> None:
     check("Log interaction", r.status_code == 201, r.text)
 
     r = client.get(f"/connections/{connection_id}/interactions", headers=headers)
-    check("Interaction history has 1 entry", r.status_code == 200 and len(r.json()) == 1, r.text)
+    types = [e["interaction_type"] for e in r.json()] if r.status_code == 200 else []
+    check(
+        "History records meeting, status change and creation",
+        types == ["meeting", "status_change", "status_change"],
+        r.text,
+    )
+    r = client.post(
+        f"/connections/{connection_id}/interactions",
+        headers=headers,
+        json={"interaction_type": "status_change"},
+    )
+    check("Client cannot forge a status_change entry -> 422", r.status_code == 422, str(r.status_code))
 
     r = client.get("/connections", headers=headers)
     check("List connections includes Sarah", r.status_code == 200 and any(c["id"] == connection_id for c in r.json()))

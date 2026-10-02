@@ -17,11 +17,26 @@ def create_engine_for_url(database_url: str | None = None):
     engine_kwargs: dict = {}
     if url.startswith("sqlite"):
         engine_kwargs["connect_args"] = {"check_same_thread": False}
+    else:
+        # Recycle before typical cloud load-balancer idle timeouts and verify
+        # the socket before handing a connection to a request.
+        engine_kwargs["pool_pre_ping"] = True
+        engine_kwargs["pool_recycle"] = 300
     return create_engine(url, **engine_kwargs)
 
 
 def init_db(engine) -> None:
-    Base.metadata.create_all(bind=engine)
+    """Create tables directly from the ORM metadata.
+
+    This is a convenience for SQLite (local scratch runs and the test suite).
+    On a real database the schema is owned by Alembic: calling ``create_all``
+    there would build tables behind Alembic's back, leaving ``alembic_version``
+    empty so the next ``alembic upgrade head`` fails on already-existing
+    relations. Set ``DB_AUTO_CREATE=1`` to force it anyway.
+    """
+    force = os.getenv("DB_AUTO_CREATE", "").lower() in {"1", "true", "yes"}
+    if engine.dialect.name == "sqlite" or force:
+        Base.metadata.create_all(bind=engine)
 
 
 def build_session_factory(engine):

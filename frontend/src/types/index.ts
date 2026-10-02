@@ -1,0 +1,110 @@
+export type ConnectionStatus = "not_connected" | "connected" | "pending";
+
+export type InteractionType =
+  | "outreach"
+  | "call"
+  | "meeting"
+  | "message"
+  | "linkedin"
+  | "email"
+  | "other"
+  // Written by the API when status changes outside a logged interaction.
+  // Never sent by the client.
+  | "status_change";
+
+export type LoggableInteractionType = Exclude<InteractionType, "status_change">;
+
+export type InteractionDirection = "outbound" | "inbound";
+
+export interface User {
+  id: string;
+  email: string;
+  first_name: string | null;
+  last_name: string | null;
+}
+
+export interface Connection {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  email: string | null;
+  phone_number: string | null;
+  linkedin_url: string | null;
+  job_title: string | null;
+  company: string | null;
+  status: ConnectionStatus;
+  source: string | null;
+  last_contacted_at: string | null;
+  next_followup_at: string | null;
+  notes_summary: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConnectionCreate {
+  first_name?: string | null;
+  last_name?: string | null;
+  email?: string | null;
+  phone_number?: string | null;
+  linkedin_url?: string | null;
+  job_title?: string | null;
+  company?: string | null;
+  status?: ConnectionStatus;
+  source?: string | null;
+  notes_summary?: string | null;
+}
+
+export interface ConnectionUpdate extends ConnectionCreate {
+  next_followup_at?: string | null;
+}
+
+export interface Interaction {
+  id: string;
+  connection_id: string;
+  interaction_type: InteractionType;
+  direction: InteractionDirection | null;
+  outreach_method: string | null;
+  message: string | null;
+  interaction_date: string;
+  followup_reminder_date: string | null;
+  status_from: ConnectionStatus | null;
+  status_to: ConnectionStatus | null;
+  created_at: string;
+}
+
+export interface InteractionCreate {
+  interaction_type: LoggableInteractionType;
+  direction?: InteractionDirection | null;
+  outreach_method?: string | null;
+  message?: string | null;
+  interaction_date?: string | null;
+  followup_reminder_date?: string | null;
+  set_connection_followup?: boolean;
+}
+
+export interface ReminderItem {
+  connection_id: string;
+  first_name: string | null;
+  last_name: string | null;
+  linkedin_url: string | null;
+  next_followup_at: string;
+  notes_summary: string | null;
+}
+
+export interface LinkedInEnrichResponse {
+  first_name: string | null;
+  last_name: string | null;
+  email: string | null;
+  phone_number: string | null;
+  linkedin_url: string;
+  job_title: string | null;
+  company: string | null;
+  source: string;
+  enriched: boolean;
+  message: string | null;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+}

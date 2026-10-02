@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     followup_days: int = 180
     linkedin_enrichment_api_url: str | None = None
     linkedin_enrichment_api_key: str | None = None
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
 
 settings = Settings()

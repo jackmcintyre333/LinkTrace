@@ -16,7 +16,53 @@ Backend-first personal networking CRM. Track connections, interaction history, f
 |-------|---------|
 | `users` | Account + auth |
 | `connections` | People in your network (soft-deleted, not destroyed) |
-| `interactions` | Auditable timeline of outreach and conversations |
+| `interactions` | Append-only timeline of conversations and status changes |
+
+### Status history
+
+Every status change is recorded in `interactions`, so you can always answer
+"when did I connect with this person, and how?"
+
+| What happened | What gets written |
+|---------------|-------------------|
+| Connection created | A `status_change` row, `status_from` NULL → initial status ("added to network") |
+| Status edited via `PUT /connections/{id}` | A `status_change` row, old → new status |
+| Interaction logged that connects someone | The interaction row itself carries `status_from` → `connected` |
+| Edit that leaves status unchanged | Nothing |
+
+Each row also stores the `followup_reminder_date` it scheduled. Clients cannot
+submit `status_change` entries themselves (422).
+
+```sql
+-- When did I connect with each person, and through what?
+SELECT c.first_name, i.interaction_date, i.interaction_type
+FROM interactions i JOIN connections c ON c.id = i.connection_id
+WHERE i.status_to = 'connected';
+```
+
+Connections that existed before migration `003` have no status history; it
+was never captured, and backfilling would invent dates.
+
+### Guarantees enforced by the database
+
+The schema does not rely on application code to stay consistent:
+
+| Constraint | What it prevents |
+|------------|------------------|
+| `fk_interactions_connection_user` | Logging an interaction against another user's connection. `(connection_id, user_id)` must match a real `(id, user_id)` pair. |
+| `ck_connections_status` | A typo'd status such as `conncted` being stored. |
+| `ck_connections_identifiable` | A connection row with no name, email, or LinkedIn URL. |
+| `uq_connections_user_linkedin` | Two live connections sharing one LinkedIn profile (case- and whitespace-insensitive, ignores soft-deleted rows). |
+| `ck_interactions_type` / `ck_interactions_direction` | Unknown interaction types or directions. |
+| `ON DELETE CASCADE` | Orphaned connections or interactions after a user is deleted. |
+| `interactions_append_only` trigger | Editing history after the fact. `UPDATE` on `interactions` is rejected; log a new entry instead. Deletes still work, so cascades are unaffected. |
+| `ck_interactions_status_*` | A status move with no destination, a typo'd status, or a "move" from a status to itself. |
+
+Violations surface as **409 Conflict** from the API, not 500.
+
+Two partial indexes back the hot reads: `ix_connections_followup_due`
+(which follow-ups are due) and `ix_interactions_timeline` (one connection's
+history, newest first).
 
 When a connection’s status becomes **connected**, `next_followup_at` is set automatically to 180 days out (configurable via `FOLLOWUP_DAYS`). Logging an interaction updates `last_contacted_at` and reschedules follow-up unless you pass a custom `followup_reminder_date`.
 
@@ -28,41 +74,104 @@ py -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 
-# Database (pick one)
-docker compose up -d          # Postgres with user/password/db = postgres/postgres/linktrace
-copy .env.example .env        # DATABASE_URL must include the password (see .env.example)
+copy .env.example .env        # then set SECRET_KEY
 
-py -m alembic upgrade head
+docker compose up -d db       # Postgres 16, published on host port 5433
+py -m alembic upgrade head    # build the schema (required — see note below)
 py -m uvicorn app.main:app --reload
 ```
 
-### `fe_sendauth: no password supplied`
+API docs: http://127.0.0.1:8000/docs
 
-Postgres is reachable but your connection string has no password. Fix:
+### Why host port 5433
 
-1. Copy `.env.example` to `.env` (or set `DATABASE_URL` in the shell).
-2. Use the format `postgresql+psycopg://USER:PASSWORD@localhost:5432/linktrace`.
+A native PostgreSQL install (the Windows `postgresql-x64-*` service) usually
+owns port 5432 already. When it does, `localhost:5432` reaches *that* server,
+not the container, and you get `password authentication failed for user
+"postgres"` even though the container is healthy. The container therefore
+publishes on **5433** by default. Override with `POSTGRES_HOST_PORT` in `.env`.
 
-If you use **Docker** from this repo, the URL is already correct in `.env.example`. If you use an **existing** Postgres install, replace `postgres` in the password segment with your real password.
+Inside the Docker network nothing changes: the API still reaches Postgres at
+`db:5432`, so CI and `docker compose up` are unaffected.
 
-If port 5432 is already taken by another Postgres instance, stop that service or change the port in `docker-compose.yml` and update `DATABASE_URL` accordingly.
+To check what holds a port:
+
+```powershell
+Get-NetTCPConnection -LocalPort 5432 -State Listen |
+  ForEach-Object { Get-Process -Id $_.OwningProcess }
+```
+
+### Migrations are required on Postgres
+
+The app no longer calls `create_all()` against Postgres. Building tables from
+ORM metadata would create them behind Alembic's back, leaving `alembic_version`
+empty so the next `alembic upgrade head` fails on already-existing relations.
+Run migrations explicitly:
+
+```powershell
+py -m alembic upgrade head
+```
+
+SQLite still auto-creates, which is what keeps the test suite fast. Set
+`DB_AUTO_CREATE=1` to force auto-create anywhere (not recommended).
+
+## Look at the database
+
+Three ways, in increasing order of detail.
+
+**1. Adminer — browse and query in the browser**
+
+```powershell
+docker compose --profile tools up -d adminer
+```
+
+Open http://localhost:8080 and log in with:
+
+| Field | Value |
+|-------|-------|
+| System | PostgreSQL |
+| Server | `db` |
+| Username | `postgres` |
+| Password | `postgres` |
+| Database | `linktrace` |
+
+**2. psql — inspect the real schema, constraints and indexes**
+
+```powershell
+docker compose exec db psql -U postgres -d linktrace -c "\d connections"
+docker compose exec db psql -U postgres -d linktrace -c "\d interactions"
+```
+
+**3. Seed demo data so there is something to look at**
+
+```powershell
+py scripts/seed_demo.py --reset
+```
+
+Creates `demo@linktrace.dev` / `demopass123` with eight connections across
+every status and nine interactions, two of them already overdue for follow-up.
 
 ## Run with Docker (full stack)
 
 Requires **Docker Desktop** running.
 
 ```powershell
-# Build and start API + Postgres
+# Build and start Postgres, API, and frontend
 docker compose up --build
 
+# Frontend: http://localhost:5173
 # API docs: http://localhost:8000/docs
 ```
+
+The frontend image is built from `frontend/Dockerfile` (Vite production build + nginx). Nginx serves the app and proxies `/api` to the API container, so no extra CORS setup is needed in the browser.
 
 Services:
 | Service | Purpose |
 |---------|---------|
 | `db` | Postgres 16 |
 | `api` | FastAPI app (runs migrations on startup) |
+| `frontend` | React app (nginx on port 5173 → container port 80) |
+| `adminer` | Database browser on port 8080 (profile `tools`) |
 
 ### Run tests inside Docker
 
@@ -98,14 +207,52 @@ docker images
 
 On every push/PR, `.github/workflows/ci.yml`:
 
-1. Builds Docker images from `Dockerfile`
-2. Starts `db` + `api`
-3. Runs `pytest` in a test container
-4. Runs `scripts/smoke_test.py` against the API
-5. Tears down containers, volumes, and local images
+1. Builds Docker images (API + frontend)
+2. Verifies the frontend production build (`npm run build` in Docker)
+3. Starts `db`, `api`, and `frontend`
+4. Checks frontend serves the app and proxies `/api/health`
+5. Runs `pytest` in a test container
+6. Runs `scripts/smoke_test.py` against the API
+7. Tears down containers, volumes, and local images
 
 
-API docs: http://127.0.0.1:8000/docs
+## Web frontend
+
+React + Vite app in `frontend/` that talks to the FastAPI API.
+
+### Run locally (recommended)
+
+Terminal 1 — API:
+
+```powershell
+cd LinkTrace
+.venv\Scripts\activate
+py -m uvicorn app.main:app --reload
+```
+
+Terminal 2 — frontend:
+
+```powershell
+cd LinkTrace\frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. The Vite dev server proxies `/api` to the API on port 8000.
+
+For the full stack in Docker (production build + nginx), use `docker compose up --build` instead — see **Run with Docker** above.
+
+### Frontend features
+
+| Feature | UI location |
+|---------|-------------|
+| Register / login | `/register`, `/login` |
+| Dashboard with stats & due reminders | `/` |
+| List & search connections | `/connections` |
+| Add connection + LinkedIn auto-fill | `/connections/new` |
+| Edit profile, status, notes | `/connections/{id}` |
+| Log outreach & schedule follow-up | Connection detail sidebar |
+| 6-month reminder scheduling | Automatic when status → connected or interaction logged |
 
 ## API overview
 

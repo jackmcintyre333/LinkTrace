@@ -15,6 +15,9 @@ class InteractionType(str, enum.Enum):
     LINKEDIN = "linkedin"
     EMAIL = "email"
     OTHER = "other"
+    # Written by the API whenever a connection's status changes outside of a
+    # logged interaction. Clients cannot submit this type themselves.
+    STATUS_CHANGE = "status_change"
 
 
 class InteractionDirection(str, enum.Enum):

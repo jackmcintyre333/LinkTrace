@@ -7,11 +7,21 @@ from sqlalchemy.orm import Session
 from app.models.connection import Connection
 from app.models.enums import ConnectionStatus
 from app.schemas.connection import ConnectionCreate, ConnectionUpdate
+from app.services.interaction import record_status_change
 from app.services.reminder import default_followup_date
 
 
 def _normalize_url(url: str | None) -> str | None:
-    return str(url) if url is not None else None
+    """Trim a pasted URL, treating whitespace-only input as absent.
+
+    The unique index on (user_id, lower(linkedin_url)) compares the stored
+    value verbatim, so trailing whitespace from a copy-paste would otherwise
+    slip a duplicate past it.
+    """
+    if url is None:
+        return None
+    cleaned = str(url).strip()
+    return cleaned or None
 
 
 def get_connection(db: Session, user_id: UUID, connection_id: UUID) -> Connection | None:
@@ -49,6 +59,9 @@ def create_connection(db: Session, user_id: UUID, payload: ConnectionCreate) -> 
     if payload.status == ConnectionStatus.CONNECTED:
         connection.next_followup_at = default_followup_date()
     db.add(connection)
+    db.flush()  # assigns connection.id for the history row
+    # First history entry: when this person entered the network, and as what.
+    record_status_change(db, connection, None, connection.status)
     db.commit()
     db.refresh(connection)
     return connection
@@ -64,8 +77,8 @@ def update_connection(
 
     if "email" in data and data["email"] is not None:
         data["email"] = str(data["email"])
-    if "linkedin_url" in data and data["linkedin_url"] is not None:
-        data["linkedin_url"] = str(data["linkedin_url"])
+    if "linkedin_url" in data:
+        data["linkedin_url"] = _normalize_url(data["linkedin_url"])
     if "status" in data and data["status"] is not None:
         data["status"] = data["status"].value
 
@@ -79,6 +92,9 @@ def update_connection(
         and connection.next_followup_at is None
     ):
         connection.next_followup_at = default_followup_date()
+
+    if new_status != previous_status:
+        record_status_change(db, connection, previous_status, new_status)
 
     db.commit()
     db.refresh(connection)
