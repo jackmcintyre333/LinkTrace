@@ -2,17 +2,103 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      preview_minutes:
+        description: Minutes to keep the preview link alive (1-340)
+        default: "60"
+
+env:
+  # Every `docker compose` call layers the CI overlay on top of the base file,
+  # which gives the api/frontend images their ghcr.io names.
+  COMPOSE_FILE: docker-compose.yml:docker-compose.ci.yml
 
 jobs:
   docker-build-and-test:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      packages: write
+    concurrency:
+      group: build-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    outputs:
+      publish: ${{ steps.meta.outputs.publish }}
+      api_image: ${{ steps.meta.outputs.api_image }}
+      frontend_image: ${{ steps.meta.outputs.frontend_image }}
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      version_tag: ${{ steps.meta.outputs.version_tag }}
+      next_version: ${{ steps.version.outputs.next }}
+      release: ${{ steps.version.outputs.release }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history + tags for version calculation
+
+      - name: Calculate next version
+        id: version
+        run: bash scripts/next_version.sh --github
+
+      - name: Image names and tags
+        id: meta
+        env:
+          CURRENT: ${{ steps.version.outputs.current }}
+          NEXT: ${{ steps.version.outputs.next }}
+          RELEASE: ${{ steps.version.outputs.release }}
+          HEAD_REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          api_image="ghcr.io/${owner}/linktrace-api"
+          frontend_image="ghcr.io/${owner}/linktrace-frontend"
+          sha="${GITHUB_SHA::7}"
+          image_tag="sha-${sha}"
+
+          # Every pushed image carries a semver tag:
+          #   main, releasing   -> 1.5.0
+          #   main, no bump     -> 1.4.2-main.abc1234
+          #   pull request      -> 1.5.0-pr.12        (the version merging would release)
+          #   manual run        -> 1.5.0-my-branch.abc1234
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            version_tag="${NEXT}-pr.${{ github.event.pull_request.number }}"
+          elif [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
+            if [[ "$RELEASE" == "true" ]]; then
+              version_tag="${NEXT}"
+            else
+              version_tag="${CURRENT}-main.${sha}"
+            fi
+          else
+            slug=$(tr -c 'a-zA-Z0-9.\n' '-' <<<"${HEAD_REF,,}" | cut -c1-40)
+            version_tag="${NEXT}-${slug}.${sha}"
+          fi
+
+          # Forks and Dependabot get a read-only token: build and test only.
+          publish=true
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            if [[ "${{ github.event.pull_request.head.repo.full_name }}" != "${GITHUB_REPOSITORY}" \
+               || "${{ github.actor }}" == "dependabot[bot]" ]]; then
+              publish=false
+            fi
+          fi
+
+          {
+            echo "API_IMAGE=${api_image}"
+            echo "FRONTEND_IMAGE=${frontend_image}"
+            echo "IMAGE_TAG=${image_tag}"
+            echo "IMAGE_SOURCE=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+            echo "IMAGE_REVISION=${GITHUB_SHA}"
+            echo "IMAGE_VERSION=${version_tag}"
+          } >> "$GITHUB_ENV"
+          {
+            echo "api_image=${api_image}"
+            echo "frontend_image=${frontend_image}"
+            echo "image_tag=${image_tag}"
+            echo "version_tag=${version_tag}"
+            echo "publish=${publish}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build images
         run: docker compose build
@@ -56,8 +142,314 @@ jobs:
       - name: Run smoke tests
         run: docker compose --profile test run --rm smoke
 
+      # Only reached when every test above passed, so the registry only ever
+      # holds images that were verified.
+      - name: Log in to GitHub Container Registry
+        if: steps.meta.outputs.publish == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push images
+        if: steps.meta.outputs.publish == 'true'
+        run: |
+          extra_tags=("${IMAGE_VERSION}")
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            extra_tags+=("pr-${{ github.event.pull_request.number }}")
+          elif [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
+            extra_tags+=("main")
+          fi
+
+          docker compose push api frontend
+          for image in "$API_IMAGE" "$FRONTEND_IMAGE"; do
+            for tag in "${extra_tags[@]}"; do
+              docker tag "${image}:${IMAGE_TAG}" "${image}:${tag}"
+              docker push "${image}:${tag}"
+            done
+          done
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Build"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Next version | \`${{ steps.version.outputs.next }}\` (${{ steps.version.outputs.bump }} bump from \`${{ steps.version.outputs.current }}\`) |"
+            if [[ "${{ steps.meta.outputs.publish }}" == "true" ]]; then
+              echo "| API image | \`${API_IMAGE}:${IMAGE_VERSION}\` (also \`${IMAGE_TAG}\`) |"
+              echo "| Frontend image | \`${FRONTEND_IMAGE}:${IMAGE_VERSION}\` (also \`${IMAGE_TAG}\`) |"
+            else
+              echo "| Images | not pushed (fork or Dependabot PR) |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Tear down containers, volumes, and local images
         if: always()
         run: |
           docker compose --profile test down -v --rmi local --remove-orphans
           docker builder prune -f
+
+  release:
+    needs: docker-build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    # Serialise releases so two quick merges can't compute the same version.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    env:
+      API_IMAGE: ${{ needs.docker-build-and-test.outputs.api_image }}
+      FRONTEND_IMAGE: ${{ needs.docker-build-and-test.outputs.frontend_image }}
+      IMAGE_TAG: ${{ needs.docker-build-and-test.outputs.image_tag }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Recomputed here (inside the release lock) against the latest tags.
+      - name: Calculate next version
+        id: version
+        run: bash scripts/next_version.sh --github
+
+      - name: Check tag is free
+        id: guard
+        if: steps.version.outputs.release == 'true'
+        run: |
+          tag="v${{ steps.version.outputs.next }}"
+          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null; then
+            echo "::warning::${tag} already exists (a newer run released first); skipping."
+            echo "create=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "create=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create tag and GitHub release
+        if: steps.guard.outputs.create == 'true'
+        run: |
+          tag="v${{ steps.version.outputs.next }}"
+          gh release create "$tag" \
+            --target "$GITHUB_SHA" \
+            --title "$tag" \
+            --generate-notes
+
+      - name: Log in to GitHub Container Registry
+        if: steps.guard.outputs.create == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Re-points the already-tested image at the version tags (no rebuild).
+      - name: Tag images with version
+        if: steps.guard.outputs.create == 'true'
+        run: |
+          version="${{ steps.version.outputs.next }}"
+          IFS=. read -r major minor _ <<<"$version"
+          for image in "$API_IMAGE" "$FRONTEND_IMAGE"; do
+            docker buildx imagetools create \
+              -t "${image}:${version}" \
+              -t "${image}:${major}.${minor}" \
+              -t "${image}:${major}" \
+              -t "${image}:latest" \
+              "${image}:${IMAGE_TAG}"
+          done
+
+      - name: Summary
+        run: |
+          if [[ "${{ steps.guard.outputs.create }}" == "true" ]]; then
+            v="${{ steps.version.outputs.next }}"
+            echo "### Released [v${v}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/v${v})" >> "$GITHUB_STEP_SUMMARY"
+            echo "Images tagged \`${v}\` and \`latest\`." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### No release" >> "$GITHUB_STEP_SUMMARY"
+            echo "No \`feat\`, \`fix\` or \`BREAKING CHANGE\` commits since the last tag." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  preview:
+    needs: docker-build-and-test
+    if: needs.docker-build-and-test.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    permissions:
+      contents: read
+      packages: read
+      pull-requests: write
+    # A new push to the same PR/branch replaces the running preview.
+    concurrency:
+      group: preview-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    env:
+      API_IMAGE: ${{ needs.docker-build-and-test.outputs.api_image }}
+      FRONTEND_IMAGE: ${{ needs.docker-build-and-test.outputs.frontend_image }}
+      IMAGE_TAG: ${{ needs.docker-build-and-test.outputs.image_tag }}
+      PREVIEW_MINUTES: ${{ inputs.preview_minutes || vars.PREVIEW_MINUTES || '60' }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      COMMENT_MARKER: "<!-- linktrace-preview -->"
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare
+        run: |
+          minutes="${PREVIEW_MINUTES//[^0-9]/}"
+          minutes=$(( ${minutes:-60} < 1 ? 1 : ${minutes:-60} > 340 ? 340 : ${minutes:-60} ))
+          echo "PREVIEW_MINUTES=${minutes}" >> "$GITHUB_ENV"
+
+          # The link is public, so never run it with the well-known dev key.
+          secret="$(openssl rand -hex 32)"
+          echo "::add-mask::${secret}"
+          echo "SECRET_KEY=${secret}" >> "$GITHUB_ENV"
+
+      - name: Pull images from registry
+        run: docker compose pull api frontend
+
+      - name: Start database, API, and frontend
+        run: docker compose up -d --no-build db api frontend
+
+      - name: Wait for frontend and API
+        run: |
+          for i in $(seq 1 45); do
+            if curl -fsS http://localhost:5173/api/health > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Stack did not become healthy in time"
+          docker compose logs api frontend
+          exit 1
+
+      - name: Seed demo data
+        run: |
+          docker compose run --rm --no-deps \
+            -v "${GITHUB_WORKSPACE}/scripts:/app/scripts:ro" \
+            api python scripts/seed_demo.py
+
+      - name: Open public tunnel
+        id: tunnel
+        run: |
+          docker run -d --name tunnel --network host \
+            cloudflare/cloudflared:latest \
+            tunnel --no-autoupdate --url http://localhost:5173
+
+          url=""
+          for i in $(seq 1 30); do
+            url=$(docker logs tunnel 2>&1 | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | head -n1 || true)
+            [[ -n "$url" ]] && break
+            sleep 2
+          done
+          if [[ -z "$url" ]]; then
+            echo "Tunnel did not report a URL"
+            docker logs tunnel
+            exit 1
+          fi
+
+          # New quick-tunnel hostnames take a few seconds to resolve.
+          for i in $(seq 1 30); do
+            if curl -fsS "${url}/api/health" > /dev/null; then
+              echo "url=${url}" >> "$GITHUB_OUTPUT"
+              echo "expires=$(date -u -d "+${PREVIEW_MINUTES} minutes" '+%Y-%m-%d %H:%M UTC')" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Tunnel URL ${url} never became reachable"
+          docker logs tunnel
+          exit 1
+
+      - name: Integration check through the public URL
+        run: |
+          docker run --rm --network host --entrypoint python \
+            -v "${GITHUB_WORKSPACE}/scripts:/scripts:ro" \
+            "${API_IMAGE}:${IMAGE_TAG}" \
+            /scripts/smoke_test.py \
+            --base-url "${{ steps.tunnel.outputs.url }}/api" \
+            --email "preview-smoke@example.com"
+
+      - name: Publish link
+        env:
+          URL: ${{ steps.tunnel.outputs.url }}
+          EXPIRES: ${{ steps.tunnel.outputs.expires }}
+          NEXT_VERSION: ${{ needs.docker-build-and-test.outputs.next_version }}
+          VERSION_TAG: ${{ needs.docker-build-and-test.outputs.version_tag }}
+          RELEASE: ${{ needs.docker-build-and-test.outputs.release }}
+        run: |
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if [[ "$RELEASE" == "true" ]]; then
+            version_line="Merging releases **v${NEXT_VERSION}**."
+          else
+            version_line="No version bump (no \`feat\`/\`fix\`/\`BREAKING CHANGE\` commits)."
+          fi
+
+          cat > body.md <<EOF
+          ### 🔗 Preview environment is live
+
+          **${URL}**
+
+          | | |
+          |---|---|
+          | Demo login | \`demo@linktrace.dev\` / \`demopass123\` |
+          | API docs | ${URL}/api/docs |
+          | Expires | ${EXPIRES} (${PREVIEW_MINUTES} min). Re-run the [preview job](${run_url}) for a fresh link. |
+          | Commit | \`${GITHUB_SHA::7}\` |
+          | Images | \`${API_IMAGE}:${VERSION_TAG}\`<br>\`${FRONTEND_IMAGE}:${VERSION_TAG}\` |
+
+          ${version_line}
+
+          Run integration tests against it:
+          \`\`\`sh
+          python scripts/smoke_test.py --base-url ${URL}/api --email you+\$RANDOM@example.com
+          \`\`\`
+          EOF
+
+          cat body.md >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$PR_NUMBER" ]]; then
+            bash .github/scripts/upsert-pr-comment.sh "$PR_NUMBER" "$COMMENT_MARKER" body.md
+          fi
+          echo "::notice title=Preview URL::${URL} (live until ${EXPIRES})"
+
+      - name: Keep preview alive
+        run: |
+          end=$(( $(date +%s) + PREVIEW_MINUTES * 60 ))
+          while (( $(date +%s) < end )); do
+            if [[ "$(docker inspect -f '{{.State.Running}}' tunnel 2>/dev/null)" != "true" ]]; then
+              echo "::error::Tunnel stopped early"
+              docker logs tunnel
+              exit 1
+            fi
+            echo "$(( (end - $(date +%s)) / 60 )) min left"
+            sleep 60
+          done
+
+      - name: Mark preview expired
+        if: always() && steps.tunnel.outputs.url != '' && env.PR_NUMBER != ''
+        run: |
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          printf '### Preview environment has shut down\n\nThe link for `%s` is no longer live. [Re-run the preview job](%s) to get a new one.\n' \
+            "${GITHUB_SHA::7}" "$run_url" > body.md
+          bash .github/scripts/upsert-pr-comment.sh "$PR_NUMBER" "$COMMENT_MARKER" body.md
+
+      - name: Tear down
+        if: always()
+        run: |
+          docker rm -f tunnel || true
+          docker compose down -v --remove-orphans

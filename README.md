@@ -205,7 +205,10 @@ docker images
 
 ## CI (GitHub Actions)
 
-On every push/PR, `.github/workflows/ci.yml`:
+`.github/workflows/ci.yml` runs on pull requests, pushes to `main`, and manually
+(**Actions → CI → Run workflow**, which also lets you pick the preview length).
+
+### 1. Build and test (`docker-build-and-test`)
 
 1. Builds Docker images (API + frontend)
 2. Verifies the frontend production build (`npm run build` in Docker)
@@ -213,7 +216,68 @@ On every push/PR, `.github/workflows/ci.yml`:
 4. Checks frontend serves the app and proxies `/api/health`
 5. Runs `pytest` in a test container
 6. Runs `scripts/smoke_test.py` against the API
-7. Tears down containers, volumes, and local images
+7. **Only if everything passed**, pushes the images to GitHub Container Registry:
+   - `ghcr.io/<owner>/linktrace-api`
+   - `ghcr.io/<owner>/linktrace-frontend`
+
+   Every image gets a version tag (see [Semantic versioning](#3-semantic-versioning-release)):
+
+   | Build                          | Version tag                | Also tagged          |
+   |--------------------------------|----------------------------|----------------------|
+   | main, with a release           | `1.5.0`                    | `main`, `sha-…`      |
+   | main, no bump                  | `1.4.2-main.<sha>`         | `main`, `sha-…`      |
+   | pull request                   | `1.5.0-pr.<number>`        | `pr-<number>`, `sha-…` |
+   | manual run on another branch   | `1.5.0-<branch>.<sha>`     | `sha-…`              |
+
+   For PRs, the version is the one that merging would release. Images also carry
+   the version in their `org.opencontainers.image.version` label. Fork and
+   Dependabot PRs are built and tested but not pushed.
+
+The image names come from `docker-compose.ci.yml`, an overlay that CI layers on
+top of `docker-compose.yml`. Local `docker compose` commands don't use it.
+
+### 2. Preview link (`preview`)
+
+The preview job pulls the images it just pushed, starts the full stack on the
+runner, seeds the demo user, and exposes the frontend at a public
+`https://<random>.trycloudflare.com` URL (Cloudflare quick tunnel, no account
+needed). Before publishing the link, it runs the smoke test through that URL.
+
+- **PRs:** the link is posted as a PR comment that updates on each push. When the
+  preview shuts down, the comment changes to say so.
+- **main / manual runs:** the link is in the run's summary page.
+- Log in with `demo@linktrace.dev` / `demopass123`.
+- The preview stays up for 60 minutes by default. Change the default with the
+  `PREVIEW_MINUTES` repository variable (max 340). To get a fresh link, re-run
+  the `preview` job.
+- Anyone with the link can use the app, so the API runs with a random
+  `SECRET_KEY` and a throwaway database.
+
+Run integration tests against a preview from your machine:
+
+```bash
+python scripts/smoke_test.py --base-url https://<random>.trycloudflare.com/api --email me+1@example.com
+```
+
+### 3. Semantic versioning (`release`)
+
+On every push to `main` that passes tests, `scripts/next_version.sh` reads the
+commits since the latest `vX.Y.Z` tag:
+
+| Commit message                                                    | Bump  | Example         |
+|-------------------------------------------------------------------|-------|-----------------|
+| `BREAKING CHANGE` at the start of any line, or `type!:` subject   | major | `1.4.2 → 2.0.0` |
+| `feat:` / `feat(scope):`                                          | minor | `1.4.2 → 1.5.0` |
+| `fix:` / `fix(scope):`                                            | patch | `1.4.2 → 1.4.3` |
+| anything else (`chore:`, `docs:`, merge commits, …)               | none  |                 |
+
+On a bump, CI creates the git tag and a GitHub Release with generated notes. It
+then tags the already-tested images `X.Y.Z`, `X.Y`, `X` and `latest`; nothing is
+rebuilt. Each PR's build summary and preview comment show what version merging
+would release. To check locally: `bash scripts/next_version.sh`.
+
+> If you squash-merge PRs, the **PR title** becomes the commit message, so give
+> it the `feat:` / `fix:` prefix.
 
 
 ## Web frontend
