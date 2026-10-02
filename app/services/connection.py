@@ -11,7 +11,16 @@ from app.services.reminder import default_followup_date
 
 
 def _normalize_url(url: str | None) -> str | None:
-    return str(url) if url is not None else None
+    """Trim a pasted URL, treating whitespace-only input as absent.
+
+    The unique index on (user_id, lower(linkedin_url)) compares the stored
+    value verbatim, so trailing whitespace from a copy-paste would otherwise
+    slip a duplicate past it.
+    """
+    if url is None:
+        return None
+    cleaned = str(url).strip()
+    return cleaned or None
 
 
 def get_connection(db: Session, user_id: UUID, connection_id: UUID) -> Connection | None:
@@ -64,8 +73,8 @@ def update_connection(
 
     if "email" in data and data["email"] is not None:
         data["email"] = str(data["email"])
-    if "linkedin_url" in data and data["linkedin_url"] is not None:
-        data["linkedin_url"] = str(data["linkedin_url"])
+    if "linkedin_url" in data:
+        data["linkedin_url"] = _normalize_url(data["linkedin_url"])
     if "status" in data and data["status"] is not None:
         data["status"] = data["status"].value
 

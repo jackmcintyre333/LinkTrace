@@ -17,8 +17,11 @@ jobs:
       - name: Build images
         run: docker compose build
 
-      - name: Start database and API
-        run: docker compose up -d db api
+      - name: Verify frontend production build
+        run: docker compose --profile test run --rm --no-deps frontend-build
+
+      - name: Start database, API, and frontend
+        run: docker compose up -d db api frontend
 
       - name: Wait for API health
         run: |
@@ -31,6 +34,21 @@ jobs:
           echo "API did not become healthy in time"
           docker compose logs api
           exit 1
+
+      - name: Wait for frontend
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:5173/ > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Frontend did not become healthy in time"
+          docker compose logs frontend
+          exit 1
+
+      - name: Verify frontend API proxy
+        run: curl -fsS http://localhost:5173/api/health
 
       - name: Run unit tests
         run: docker compose --profile test run --rm test

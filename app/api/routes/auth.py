@@ -11,7 +11,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: UserRegister, db: DbSession) -> UserResponse:
-    if user_service.get_user_by_email(db, payload.email):
+    if user_service.get_user_by_email(db, payload.email.lower()):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
     try:
         user = user_service.create_user(db, payload)

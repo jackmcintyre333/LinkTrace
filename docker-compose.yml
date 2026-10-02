@@ -6,7 +6,10 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: linktrace
     ports:
-      - "5432:5432"
+      # Host port is configurable because a native Postgres install
+      # commonly already owns 5432. Container-internal port stays 5432,
+      # so api/test/CI are unaffected.
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
     volumes:
       - linktrace_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -14,6 +17,22 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # Browser-based Postgres client. Not part of the app: it exists so you can
+  # look at the schema, click through foreign keys, and run ad-hoc SQL.
+  # Started only with: docker compose --profile tools up -d adminer
+  adminer:
+    image: adminer:4
+    ports:
+      - "${ADMINER_PORT:-8080}:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+      ADMINER_DESIGN: pepa-linha
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles:
+      - tools
 
   api:
     build:
@@ -25,9 +44,28 @@ services:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/linktrace
       SECRET_KEY: local-dev-secret-change-in-production
       FOLLOWUP_DAYS: 180
+      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost
     depends_on:
       db:
         condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: /api
+    ports:
+      - "5173:80"
+    depends_on:
+      api:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
 
   test:
     build:
@@ -55,6 +93,17 @@ services:
     profiles:
       - test
     command: ["python", "scripts/smoke_test.py", "--base-url", "http://api:8000"]
+
+  frontend-build:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: build
+      args:
+        VITE_API_URL: /api
+    profiles:
+      - test
+    command: ["npm", "run", "build"]
 
 volumes:
   linktrace_pgdata:
