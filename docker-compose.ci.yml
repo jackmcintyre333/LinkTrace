@@ -1,0 +1,31 @@
+# CI-only overlay. Layered on top of docker-compose.yml so the api and
+# frontend images get registry names (and can be pushed/pulled), without
+# changing anything about local development.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.ci.yml build
+#   docker compose -f docker-compose.yml -f docker-compose.ci.yml push api frontend
+#
+# Required env: API_IMAGE, FRONTEND_IMAGE, IMAGE_TAG
+# Optional env: IMAGE_SOURCE (repo URL; links the GHCR package to the repo),
+#               IMAGE_REVISION (commit SHA), IMAGE_VERSION, SECRET_KEY
+
+services:
+  api:
+    image: ${API_IMAGE:?set API_IMAGE}:${IMAGE_TAG:?set IMAGE_TAG}
+    build:
+      labels:
+        org.opencontainers.image.source: ${IMAGE_SOURCE:-}
+        org.opencontainers.image.revision: ${IMAGE_REVISION:-}
+        org.opencontainers.image.version: ${IMAGE_VERSION:-}
+        org.opencontainers.image.title: linktrace-api
+    environment:
+      SECRET_KEY: ${SECRET_KEY:-ci-secret-not-for-production}
+
+  frontend:
+    image: ${FRONTEND_IMAGE:?set FRONTEND_IMAGE}:${IMAGE_TAG:?set IMAGE_TAG}
+    build:
+      labels:
+        org.opencontainers.image.source: ${IMAGE_SOURCE:-}
+        org.opencontainers.image.revision: ${IMAGE_REVISION:-}
+        org.opencontainers.image.version: ${IMAGE_VERSION:-}
+        org.opencontainers.image.title: linktrace-frontend
