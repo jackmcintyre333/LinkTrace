@@ -435,3 +435,4 @@ Tests use SQLite; CI runs against PostgreSQL.
 - Celery/Redis background jobs
 - Relationship health scoring
 - AI note summarization
+- Import connections from excell sheet with best guess at filling fields

@@ -21,12 +21,32 @@ kctl() {
   kubectl --context "k3d-$CLUSTER" -n "$NAMESPACE" "$@"
 }
 
+# import_images IMAGE...
+# k3d's default (tools-node) import can lose its tarball and still exit 0,
+# which surfaces later as pods stuck pulling a :dev image that doesn't exist.
+# Use direct mode, then confirm containerd actually has every image.
+import_images() {
+  local image missing attempt
+  for attempt in 1 2 3; do
+    k3d image import -c "$CLUSTER" --mode direct "$@"
+    missing=()
+    for image in "$@"; do
+      docker exec "k3d-$CLUSTER-server-0" ctr -n k8s.io images ls -q \
+        | grep -qx "docker.io/library/$image" || missing+=("$image")
+    done
+    [[ ${#missing[@]} -eq 0 ]] && return 0
+    echo "Import attempt $attempt: not in cluster: ${missing[*]}" >&2
+  done
+  echo "Failed to import images into k3d cluster $CLUSTER" >&2
+  return 1
+}
+
 build_and_import() {
   if [[ "$SKIP_BUILD" != "1" ]]; then
     docker build --target production -t linktrace-api:dev "$ROOT"
     docker build --build-arg VITE_API_URL=/api -t linktrace-frontend:dev "$ROOT/frontend"
   fi
-  k3d image import -c "$CLUSTER" linktrace-api:dev linktrace-frontend:dev
+  import_images linktrace-api:dev linktrace-frontend:dev
 }
 
 apply() {
@@ -66,7 +86,7 @@ run_tests() {
   if [[ "$SKIP_BUILD" != "1" ]]; then
     docker build --target test -t linktrace-api-test:dev "$ROOT"
   fi
-  k3d image import -c "$CLUSTER" linktrace-api-test:dev
+  import_images linktrace-api-test:dev
 
   run_pod pytest \
     --env=DATABASE_URL=postgresql+psycopg://postgres:postgres@postgres:5432/linktrace \

@@ -477,6 +477,17 @@ jobs:
             sleep 60
           done
 
+      - name: Cluster diagnostics
+        if: failure()
+        run: |
+          kubectl -n linktrace get all,ingress,pvc -o wide || true
+          kubectl -n linktrace describe pods || true
+          for app in postgres api frontend; do
+            echo "::group::logs: ${app}"
+            kubectl -n linktrace logs -l "app.kubernetes.io/name=${app}" --tail=200 --all-containers || true
+            echo "::endgroup::"
+          done
+
       - name: Mark preview expired
         if: always() && steps.tunnel.outputs.url != '' && env.PR_NUMBER != ''
         run: |
