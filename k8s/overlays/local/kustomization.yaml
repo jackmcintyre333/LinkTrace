@@ -1,0 +1,39 @@
+# Local k3d cluster. Deploy with: bash scripts/k8s_local.sh up
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: linktrace
+
+resources:
+  - namespace.yaml
+  - ../../base
+  - postgres.yaml
+
+# Built locally and loaded with `k3d image import`, never pulled. A non-latest
+# tag keeps imagePullPolicy at IfNotPresent.
+images:
+  - name: ghcr.io/jackmcintyre333/linktrace-api
+    newName: linktrace-api
+    newTag: dev
+  - name: ghcr.io/jackmcintyre333/linktrace-frontend
+    newName: linktrace-frontend
+    newTag: dev
+
+configMapGenerator:
+  - name: api-config
+    behavior: merge
+    literals:
+      - CORS_ORIGINS=http://localhost:8080,http://127.0.0.1:8080
+
+# Dev-only credentials, same as docker-compose.yml. Real environments must not
+# keep secrets in git; on EKS they come from AWS Secrets Manager.
+secretGenerator:
+  - name: postgres-credentials
+    literals:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=linktrace
+  - name: api-secrets
+    literals:
+      - DATABASE_URL=postgresql+psycopg://postgres:postgres@postgres:5432/linktrace
+      - SECRET_KEY=local-dev-secret-change-in-production

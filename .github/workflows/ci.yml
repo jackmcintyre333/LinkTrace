@@ -11,9 +11,9 @@ on:
         default: "60"
 
 env:
-  # Every `docker compose` call layers the CI overlay on top of the base file,
-  # which gives the api/frontend images their ghcr.io names.
-  COMPOSE_FILE: docker-compose.yml:docker-compose.ci.yml
+  # The stack runs on a throwaway k3d (k3s-in-Docker) cluster built from the
+  # same k8s/overlays/local manifests used for local testing.
+  K3D_VERSION: v5.9.0
 
 jobs:
   docker-build-and-test:
@@ -100,47 +100,59 @@ jobs:
             echo "publish=${publish}"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Install k3d
+        run: |
+          curl -fsSL -o k3d "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64"
+          sudo install -m 0755 k3d /usr/local/bin/k3d && rm k3d
+          k3d version
+
+      # Each image gets its registry name (for pushing) and the :dev name the
+      # local overlay deploys. The frontend build stage runs `npm run build`,
+      # so this also verifies the production frontend build.
       - name: Build images
-        run: docker compose build
+        run: |
+          labels=(
+            --label "org.opencontainers.image.source=${IMAGE_SOURCE}"
+            --label "org.opencontainers.image.revision=${IMAGE_REVISION}"
+            --label "org.opencontainers.image.version=${IMAGE_VERSION}"
+          )
+          docker build --target production "${labels[@]}" \
+            --label org.opencontainers.image.title=linktrace-api \
+            -t "${API_IMAGE}:${IMAGE_TAG}" -t linktrace-api:dev .
+          docker build --build-arg VITE_API_URL=/api "${labels[@]}" \
+            --label org.opencontainers.image.title=linktrace-frontend \
+            -t "${FRONTEND_IMAGE}:${IMAGE_TAG}" -t linktrace-frontend:dev frontend
+          docker build --target test -t linktrace-api-test:dev .
 
-      - name: Verify frontend production build
-        run: docker compose --profile test run --rm --no-deps frontend-build
+      - name: Start k3d cluster and deploy
+        run: SKIP_BUILD=1 bash scripts/k8s_local.sh up
 
-      - name: Start database, API, and frontend
-        run: docker compose up -d db api frontend
-
-      - name: Wait for API health
+      # Traefik can take a few seconds after the pods are ready to route.
+      - name: Wait for frontend and API through the ingress
         run: |
           for i in $(seq 1 30); do
-            if curl -fsS http://localhost:8000/health; then
+            if curl -fsS http://localhost:8080/ > /dev/null \
+               && curl -fsS http://localhost:8080/api/health; then
               exit 0
             fi
             sleep 2
           done
-          echo "API did not become healthy in time"
-          docker compose logs api
+          echo "Stack did not become reachable through the ingress in time"
           exit 1
 
-      - name: Wait for frontend
+      - name: Run unit and smoke tests in the cluster
+        run: SKIP_BUILD=1 bash scripts/k8s_local.sh test
+
+      - name: Cluster diagnostics
+        if: failure()
         run: |
-          for i in $(seq 1 30); do
-            if curl -fsS http://localhost:5173/ > /dev/null; then
-              exit 0
-            fi
-            sleep 2
+          kubectl -n linktrace get all,ingress,pvc -o wide || true
+          kubectl -n linktrace describe pods || true
+          for app in postgres api frontend; do
+            echo "::group::logs: ${app}"
+            kubectl -n linktrace logs -l "app.kubernetes.io/name=${app}" --tail=200 --all-containers || true
+            echo "::endgroup::"
           done
-          echo "Frontend did not become healthy in time"
-          docker compose logs frontend
-          exit 1
-
-      - name: Verify frontend API proxy
-        run: curl -fsS http://localhost:5173/api/health
-
-      - name: Run unit tests
-        run: docker compose --profile test run --rm test
-
-      - name: Run smoke tests
-        run: docker compose --profile test run --rm smoke
 
       # Only reached when every test above passed, so the registry only ever
       # holds images that were verified.
@@ -162,7 +174,8 @@ jobs:
             extra_tags+=("main")
           fi
 
-          docker compose push api frontend
+          docker push "${API_IMAGE}:${IMAGE_TAG}"
+          docker push "${FRONTEND_IMAGE}:${IMAGE_TAG}"
           for image in "$API_IMAGE" "$FRONTEND_IMAGE"; do
             for tag in "${extra_tags[@]}"; do
               docker tag "${image}:${IMAGE_TAG}" "${image}:${tag}"
@@ -187,10 +200,10 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Tear down containers, volumes, and local images
+      - name: Tear down cluster and build cache
         if: always()
         run: |
-          docker compose --profile test down -v --rmi local --remove-orphans
+          k3d cluster delete linktrace || true
           docker builder prune -f
 
   release:
@@ -320,36 +333,60 @@ jobs:
           echo "::add-mask::${secret}"
           echo "SECRET_KEY=${secret}" >> "$GITHUB_ENV"
 
-      - name: Pull images from registry
-        run: docker compose pull api frontend
+      - name: Install k3d
+        run: |
+          curl -fsSL -o k3d "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64"
+          sudo install -m 0755 k3d /usr/local/bin/k3d && rm k3d
+          k3d version
 
-      - name: Start database, API, and frontend
-        run: docker compose up -d --no-build db api frontend
+      # Retagged to the :dev names the local overlay deploys, so the preview
+      # runs exactly the images that were tested and pushed.
+      - name: Pull images from registry
+        run: |
+          docker pull "${API_IMAGE}:${IMAGE_TAG}"
+          docker pull "${FRONTEND_IMAGE}:${IMAGE_TAG}"
+          docker tag "${API_IMAGE}:${IMAGE_TAG}" linktrace-api:dev
+          docker tag "${FRONTEND_IMAGE}:${IMAGE_TAG}" linktrace-frontend:dev
+
+      - name: Start k3d cluster and deploy
+        run: SKIP_BUILD=1 bash scripts/k8s_local.sh up
+
+      # The overlay ships the well-known dev key; replace it before the
+      # tunnel makes the app public.
+      - name: Use a random SECRET_KEY
+        run: |
+          kubectl -n linktrace create secret generic preview-secret \
+            --from-literal=SECRET_KEY="${SECRET_KEY}"
+          kubectl -n linktrace set env deployment/api --from=secret/preview-secret
+          kubectl -n linktrace rollout status deployment/api --timeout=180s
 
       - name: Wait for frontend and API
         run: |
           for i in $(seq 1 45); do
-            if curl -fsS http://localhost:5173/api/health > /dev/null; then
+            if curl -fsS http://localhost:8080/api/health > /dev/null; then
               exit 0
             fi
             sleep 2
           done
           echo "Stack did not become healthy in time"
-          docker compose logs api frontend
+          kubectl -n linktrace get pods
+          kubectl -n linktrace logs deploy/api --tail=200
+          kubectl -n linktrace logs deploy/frontend --tail=200
           exit 1
 
+      # The production image doesn't ship scripts/, so stream the seed script in.
       - name: Seed demo data
         run: |
-          docker compose run --rm --no-deps \
-            -v "${GITHUB_WORKSPACE}/scripts:/app/scripts:ro" \
-            api python scripts/seed_demo.py
+          kubectl -n linktrace exec -i deploy/api -- \
+            sh -c 'mkdir -p scripts && cat > scripts/seed_demo.py' < scripts/seed_demo.py
+          kubectl -n linktrace exec deploy/api -- python scripts/seed_demo.py
 
       - name: Open public tunnel
         id: tunnel
         run: |
           docker run -d --name tunnel --network host \
             cloudflare/cloudflared:latest \
-            tunnel --no-autoupdate --url http://localhost:5173
+            tunnel --no-autoupdate --url http://localhost:8080
 
           url=""
           for i in $(seq 1 30); do
@@ -452,4 +489,4 @@ jobs:
         if: always()
         run: |
           docker rm -f tunnel || true
-          docker compose down -v --remove-orphans
+          k3d cluster delete linktrace || true
