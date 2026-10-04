@@ -1,0 +1,27 @@
+# Local single-node k3s cluster running inside Docker (k3d).
+# Created by scripts/k8s_local.sh; the app is at http://localhost:8080.
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: linktrace
+servers: 1
+agents: 0
+# Without this, Docker Desktop writes host.docker.internal into the
+# kubeconfig, which can resolve to an unreachable LAN address.
+kubeAPI:
+  host: 127.0.0.1
+  hostIP: 127.0.0.1
+  hostPort: "6550"
+ports:
+  # Host 8080 -> k3d load balancer -> Traefik ingress on port 80.
+  - port: 8080:80
+    nodeFilters:
+      - loadbalancer
+options:
+  k3s:
+    extraArgs:
+      # Docker Desktop's WSL2 VM still runs cgroup v1, which kubelet >= 1.35
+      # refuses by default. Harmless on cgroup v2 hosts.
+      - arg: --kubelet-arg=fail-cgroupv1=false
+        nodeFilters:
+          - server:*

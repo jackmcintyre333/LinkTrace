@@ -1,0 +1,21 @@
+# Everything goes to the frontend; nginx forwards /api/ to the api Service.
+# Keeping the /api split inside nginx means the ingress needs no path
+# rewriting, which matters on EKS because the AWS ALB cannot strip prefixes.
+#
+# No ingressClassName here: k3s uses its default (Traefik), and the EKS
+# overlay patches in `alb` plus the ALB annotations.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: linktrace
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  name: http

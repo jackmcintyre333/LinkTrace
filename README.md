@@ -203,6 +203,49 @@ docker ps
 docker images
 ```
 
+## Run on Kubernetes (local k3s via k3d)
+
+The `k8s/` manifests are what will eventually be deployed to EKS by Argo CD;
+locally they run on [k3d](https://k3d.io), which is k3s inside Docker.
+
+Requires **Docker Desktop**, `kubectl` (ships with Docker Desktop) and `k3d`
+(`choco install k3d`, or download `k3d-windows-amd64.exe` from the k3d
+releases page onto your PATH as `k3d.exe`). Run from Git Bash:
+
+```sh
+bash scripts/k8s_local.sh up       # create cluster, build images, deploy
+bash scripts/k8s_local.sh deploy   # after code changes: rebuild + roll pods
+bash scripts/k8s_local.sh test     # pytest + smoke test as pods (what CI runs)
+bash scripts/k8s_local.sh down     # delete cluster (and its database)
+
+# App:      http://localhost:8080
+# API docs: http://localhost:8080/api/docs
+python scripts/smoke_test.py --base-url http://localhost:8080/api --email you+$RANDOM@example.com
+```
+
+Port 8080 is also Adminer's default in Compose; set `ADMINER_PORT` if you run both.
+
+Layout (Kustomize, which Argo CD reads natively):
+
+| Path | Purpose |
+|------|---------|
+| `k8s/base/` | api + frontend Deployments/Services and an Ingress. Environment-agnostic. |
+| `k8s/overlays/local/` | k3d: `linktrace` namespace, in-cluster Postgres, locally built `:dev` images, dev secrets. |
+| `k8s/k3d-cluster.yaml` | Cluster definition (maps host 8080 to the Traefik ingress). |
+
+The ingress sends everything to the frontend, and nginx proxies `/api/` to the
+`api` Service exactly as in Compose, so the ingress needs no path rewriting
+(the AWS ALB can't strip prefixes).
+
+Useful commands:
+
+```sh
+kubectl --context k3d-linktrace -n linktrace get pods
+kubectl --context k3d-linktrace -n linktrace logs deploy/api -f
+kubectl --context k3d-linktrace -n linktrace port-forward svc/postgres 5434:5432   # psql / DBeaver
+kubectl kustomize k8s/overlays/local   # render what would be applied
+```
+
 ## CI (GitHub Actions)
 
 `.github/workflows/ci.yml` runs on pull requests, pushes to `main`, and manually
@@ -210,13 +253,13 @@ docker images
 
 ### 1. Build and test (`docker-build-and-test`)
 
-1. Builds Docker images (API + frontend)
-2. Verifies the frontend production build (`npm run build` in Docker)
-3. Starts `db`, `api`, and `frontend`
-4. Checks frontend serves the app and proxies `/api/health`
-5. Runs `pytest` in a test container
-6. Runs `scripts/smoke_test.py` against the API
-7. **Only if everything passed**, pushes the images to GitHub Container Registry:
+1. Builds the API, frontend (includes the `npm run build` production build) and test images
+2. Creates a k3d cluster and deploys `k8s/overlays/local`, the same manifests
+   used locally (`SKIP_BUILD=1 bash scripts/k8s_local.sh up`)
+3. Checks the ingress serves the frontend and proxies `/api/health`
+4. Runs `pytest` and `scripts/smoke_test.py` as pods in the cluster
+   (`bash scripts/k8s_local.sh test`); on failure, dumps pod status and logs
+5. **Only if everything passed**, pushes the images to GitHub Container Registry:
    - `ghcr.io/<owner>/linktrace-api`
    - `ghcr.io/<owner>/linktrace-frontend`
 
@@ -233,13 +276,14 @@ docker images
    the version in their `org.opencontainers.image.version` label. Fork and
    Dependabot PRs are built and tested but not pushed.
 
-The image names come from `docker-compose.ci.yml`, an overlay that CI layers on
-top of `docker-compose.yml`. Local `docker compose` commands don't use it.
+CI builds each image with both its registry name and the `linktrace-*:dev`
+name the local overlay deploys, so the image that was tested is the one pushed.
 
 ### 2. Preview link (`preview`)
 
-The preview job pulls the images it just pushed, starts the full stack on the
-runner, seeds the demo user, and exposes the frontend at a public
+The preview job pulls the images it just pushed, deploys them to a k3d cluster
+on the runner (with a random `SECRET_KEY` in place of the dev one), seeds the
+demo user, and exposes the frontend at a public
 `https://<random>.trycloudflare.com` URL (Cloudflare quick tunnel, no account
 needed). Before publishing the link, it runs the smoke test through that URL.
 
@@ -391,3 +435,4 @@ Tests use SQLite; CI runs against PostgreSQL.
 - Celery/Redis background jobs
 - Relationship health scoring
 - AI note summarization
+- Import connections from excell sheet with best guess at filling fields
