@@ -4,7 +4,13 @@ from urllib.parse import urlparse
 import httpx
 
 from app.config import settings
+from app.db.redis_client import OptionalRedis
 from app.schemas.connection import LinkedInEnrichResponse
+
+# Profiles change slowly and each lookup can cost money. Bump the "v1" in the
+# key if the cached response shape changes, so old entries are ignored.
+CACHE_TTL_SECONDS = 7 * 24 * 60 * 60
+CACHE_KEY_PREFIX = "linktrace:enrich:v1:"
 
 
 LINKEDIN_PROFILE_PATTERN = re.compile(
@@ -28,7 +34,7 @@ def slug_from_linkedin_url(url: str) -> str | None:
     return match.group(1).replace("-", " ").title() if match else None
 
 
-async def enrich_from_linkedin(url: str) -> LinkedInEnrichResponse:
+async def enrich_from_linkedin(url: str, redis: OptionalRedis) -> LinkedInEnrichResponse:
     normalized = normalize_linkedin_url(url)
     if not validate_linkedin_url(normalized):
         return LinkedInEnrichResponse(
@@ -38,7 +44,7 @@ async def enrich_from_linkedin(url: str) -> LinkedInEnrichResponse:
         )
 
     if settings.linkedin_enrichment_api_url:
-        return await _enrich_via_api(normalized)
+        return await _enrich_cached(normalized, redis)
 
     slug_name = slug_from_linkedin_url(normalized)
     parts = slug_name.split() if slug_name else []
@@ -55,6 +61,24 @@ async def enrich_from_linkedin(url: str) -> LinkedInEnrichResponse:
             "LINKEDIN_ENRICHMENT_API_KEY for full profile data, or enter details manually."
         ),
     )
+
+
+async def _enrich_cached(linkedin_url: str, redis: OptionalRedis) -> LinkedInEnrichResponse:
+    """Cache-aside: try Redis, else call the API and store the result.
+
+    Shared across users: a public profile looks the same to everyone. Only
+    successful lookups are stored; a failure raises before the write, so it
+    is retried next time instead of being remembered for a week.
+    """
+    key = CACHE_KEY_PREFIX + linkedin_url
+    cached = await redis.run(lambda r: r.get(key))
+    if cached is not None:
+        return LinkedInEnrichResponse.model_validate_json(cached)
+
+    result = await _enrich_via_api(linkedin_url)
+    if result.enriched:
+        await redis.run(lambda r: r.set(key, result.model_dump_json(), ex=CACHE_TTL_SECONDS))
+    return result
 
 
 async def _enrich_via_api(linkedin_url: str) -> LinkedInEnrichResponse:

@@ -1,3 +1,7 @@
+import asyncio
+
+import httpx
+import pytest
 from fakeredis import FakeAsyncRedis
 from fastapi.testclient import TestClient
 
@@ -70,8 +74,6 @@ def test_login_works_when_redis_is_down(tmp_path):
 
 
 def test_login_counter_expires_in_redis(redis_client, fake_redis):
-    import asyncio
-
     _register(redis_client)
     _login(redis_client)
     ttl = asyncio.run(fake_redis.ttl("linktrace:rl:login-email:user@example.com"))
@@ -99,3 +101,72 @@ def test_enrich_limited_per_user(redis_client, monkeypatch):
     assert _enrich(redis_client, alice).status_code == 429
     # Counted per user, so Bob is unaffected.
     assert _enrich(redis_client, bob).status_code == 200
+
+
+@pytest.fixture
+def fake_enrichment_api(monkeypatch):
+    """Stands in for the outside API and counts how often it is called."""
+    from app.config import settings
+    from app.schemas.connection import LinkedInEnrichResponse
+    from app.services import linkedin_enrichment
+
+    calls = []
+
+    async def fake(url):
+        calls.append(url)
+        return LinkedInEnrichResponse(
+            linkedin_url=url, first_name="Sarah", company="Acme", enriched=True, message="Profile enriched via external API."
+        )
+
+    monkeypatch.setattr(settings, "linkedin_enrichment_api_url", "https://enrich.example/api")
+    monkeypatch.setattr(linkedin_enrichment, "_enrich_via_api", fake)
+    return calls
+
+
+def test_enrich_result_is_cached_across_users(redis_client, fake_redis, fake_enrichment_api):
+    alice = _auth(redis_client, "alice@example.com")
+    bob = _auth(redis_client, "bob@example.com")
+
+    first = _enrich(redis_client, alice, "https://www.linkedin.com/in/sarah-johnson")
+    # Same profile written differently: normalizes to the same cache key.
+    second = _enrich(redis_client, bob, "http://linkedin.com/in/sarah-johnson/")
+
+    assert len(fake_enrichment_api) == 1
+    assert second.json()["company"] == "Acme"
+    assert second.json()["enriched"] is True
+    assert first.json()["linkedin_url"] == second.json()["linkedin_url"]
+
+    ttl = asyncio.run(fake_redis.ttl("linktrace:enrich:v1:https://www.linkedin.com/in/sarah-johnson"))
+    assert 6 * 24 * 3600 < ttl <= 7 * 24 * 3600
+
+
+def test_enrich_failures_are_not_cached(redis_client, fake_enrichment_api, monkeypatch):
+    from app.services import linkedin_enrichment
+
+    working = linkedin_enrichment._enrich_via_api
+
+    async def broken(url):
+        raise httpx.ConnectError("enrichment API down")
+
+    headers = _auth(redis_client)
+    monkeypatch.setattr(linkedin_enrichment, "_enrich_via_api", broken)
+    with pytest.raises(httpx.ConnectError):
+        _enrich(redis_client, headers)
+
+    monkeypatch.setattr(linkedin_enrichment, "_enrich_via_api", working)
+    assert _enrich(redis_client, headers).json()["enriched"] is True
+    assert len(fake_enrichment_api) == 1
+
+
+def test_enrich_fallback_is_not_cached(redis_client, fake_redis):
+    # No API configured: the slug-guess fallback must not fill the cache.
+    _enrich(redis_client, _auth(redis_client))
+    assert asyncio.run(fake_redis.keys("linktrace:enrich:*")) == []
+
+
+def test_enrich_works_when_redis_is_down(tmp_path, fake_enrichment_api):
+    with _down_client(tmp_path) as client:
+        headers = _auth(client)
+        assert _enrich(client, headers).json()["enriched"] is True
+        assert _enrich(client, headers).json()["enriched"] is True
+    assert len(fake_enrichment_api) == 2
