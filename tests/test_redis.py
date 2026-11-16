@@ -20,3 +20,59 @@ def test_health_stays_up_when_redis_is_down(tmp_path):
         response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "redis": "down"}
+
+
+def _register(client, email="user@example.com", password="securepass123"):
+    client.post("/auth/register", json={"email": email, "password": password})
+
+
+def _login(client, email="user@example.com", password="securepass123", ip=None):
+    headers = {"X-Forwarded-For": ip} if ip else {}
+    return client.post("/auth/login", json={"email": email, "password": password}, headers=headers)
+
+
+def test_login_limited_per_email(redis_client, monkeypatch):
+    from app.api import rate_limit
+
+    monkeypatch.setattr(rate_limit, "LOGIN_PER_EMAIL", rate_limit.Limit("login-email", 3, 900))
+    _register(redis_client)
+    for _ in range(3):
+        assert _login(redis_client, password="wrong-password").status_code == 401
+
+    blocked = _login(redis_client)  # even the right password
+    assert blocked.status_code == 429
+    assert 0 < int(blocked.headers["Retry-After"]) <= 900
+
+
+def test_login_email_limit_ignores_case(redis_client, monkeypatch):
+    from app.api import rate_limit
+
+    monkeypatch.setattr(rate_limit, "LOGIN_PER_EMAIL", rate_limit.Limit("login-email", 2, 900))
+    _register(redis_client)
+    _login(redis_client, email="User@Example.com", password="wrong-password")
+    _login(redis_client, email="USER@example.com ", password="wrong-password")
+    assert _login(redis_client).status_code == 429
+
+
+def test_login_limited_per_ip_across_emails(redis_client, monkeypatch):
+    from app.api import rate_limit
+
+    monkeypatch.setattr(rate_limit, "LOGIN_PER_IP", rate_limit.Limit("login-ip", 3, 60))
+    for i in range(3):
+        _login(redis_client, email=f"guess{i}@example.com")
+    assert _login(redis_client, email="another@example.com").status_code == 429
+
+
+def test_login_works_when_redis_is_down(tmp_path):
+    with _down_client(tmp_path) as client:
+        _register(client)
+        assert _login(client).status_code == 200
+
+
+def test_login_counter_expires_in_redis(redis_client, fake_redis):
+    import asyncio
+
+    _register(redis_client)
+    _login(redis_client)
+    ttl = asyncio.run(fake_redis.ttl("linktrace:rl:login-email:user@example.com"))
+    assert 0 < ttl <= 900
