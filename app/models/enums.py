@@ -23,3 +23,12 @@ class InteractionType(str, enum.Enum):
 class InteractionDirection(str, enum.Enum):
     OUTBOUND = "outbound"
     INBOUND = "inbound"
+
+
+class NotificationStatus(str, enum.Enum):
+    PENDING = "pending"
+    SENT = "sent"
+    FAILED = "failed"
+    # The follow-up was rescheduled, deleted, or the user unsubscribed before
+    # the email went out.
+    SKIPPED = "skipped"

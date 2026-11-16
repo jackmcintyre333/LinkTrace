@@ -17,6 +17,7 @@ Backend-first personal networking CRM. Track connections, interaction history, f
 | `users` | Account + auth |
 | `connections` | People in your network (soft-deleted, not destroyed) |
 | `interactions` | Append-only timeline of conversations and status changes |
+| `reminder_notifications` | One row per follow-up reminder email (the worker's ledger) |
 
 ### Status history
 
@@ -171,6 +172,7 @@ Services:
 | `db` | Postgres 16 |
 | `api` | FastAPI app (runs migrations on startup) |
 | `frontend` | React app (nginx on port 5173 → container port 80) |
+| `reminder-worker` | Sends follow-up reminder emails every 15 minutes (see [Reminder emails](#reminder-emails)) |
 | `adminer` | Database browser on port 8080 (profile `tools`) |
 
 ### Run tests inside Docker
@@ -377,6 +379,11 @@ For the full stack in Docker (production build + nginx), use `docker compose up 
 | POST | `/connections/{id}/interactions` | Yes | Log interaction |
 | GET | `/connections/{id}/interactions` | Yes | Interaction history |
 | GET | `/reminders/upcoming` | Yes | Due follow-ups |
+| GET | `/notifications/settings` | Yes | Reminder email opt-in state |
+| POST | `/notifications/email/subscribe` | Yes | Opt in; emails a confirmation link |
+| POST | `/notifications/email/confirm` | Token | Confirm opt-in (`{"token": ...}` from the email) |
+| POST | `/notifications/email/unsubscribe` | Yes | Opt out |
+| POST | `/notifications/email/unsubscribe-link` | Token | Opt out from the link in a reminder email |
 | POST | `/connections/enrich` | Yes | LinkedIn URL → profile fields |
 
 ### Happy path example
@@ -407,6 +414,75 @@ curl -X POST http://localhost:8000/connections \
 # (use connection id from previous response)
 ```
 
+## Reminder emails
+
+Users can get an email when a follow-up (`connections.next_followup_at`) comes
+due. It is off by default and uses double opt-in:
+
+1. **Settings → Turn on reminder emails** emails a confirmation link (valid 48h).
+2. Clicking it (`/notifications/confirm?token=...`) turns reminders on.
+3. Every reminder email has an unsubscribe link that works without signing in.
+
+Only follow-ups that come due *after* the user confirmed are emailed, so
+opting in with a backlog of overdue follow-ups doesn't send a flood of email.
+The dashboard still lists those.
+
+### How the worker decides what to send
+
+There is no per-reminder timer or job. The schedule is the
+`next_followup_at` column in Postgres, and `app/workers/reminders.py` makes a
+pass over it:
+
+1. **Enqueue:** for every due follow-up whose owner has confirmed, insert a
+   `reminder_notifications` row. `(connection_id, followup_at)` is unique, so
+   each scheduled follow-up gets at most one email.
+2. **Send:** claim pending rows one at a time (`FOR UPDATE SKIP LOCKED`), send
+   through [Resend](https://resend.com), and record `sent` / `failed`. A row
+   is `skipped` if the follow-up was rescheduled, the connection deleted, or
+   the user unsubscribed before it went out. Failures retry on later passes,
+   up to `REMINDER_MAX_ATTEMPTS` (5).
+
+Because all state is in the database, the worker can die at any point. The
+next pass sends everything that came due while it was down, and nothing is
+sent twice: overlapping runs skip each other's locked rows, and the Resend
+`Idempotency-Key` (the row id) covers a crash between sending and recording.
+Rescheduling a follow-up (logging an interaction, editing the date) creates a
+fresh reminder for the new date.
+
+| Where | How it runs |
+|-------|-------------|
+| Kubernetes | `k8s/base/reminder-worker.yaml`: a CronJob every 15 min running `--once`, then the pod exits. `startingDeadlineSeconds: 3600` starts a missed run when the cluster comes back. |
+| Docker Compose | `reminder-worker` service: loops every `REMINDER_WORKER_INTERVAL_SECONDS`, `restart: unless-stopped`. |
+| Anywhere else | `python -m app.workers.reminders --once` from cron. |
+
+### Configuration
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `RESEND_API_KEY` | empty | Resend API key. Empty = emails are **logged, not sent** (handy locally). |
+| `EMAIL_FROM` | `LinkTrace <onboarding@resend.dev>` | Sender. Must be on a domain verified in Resend; `onboarding@resend.dev` only delivers to your own Resend account address. |
+| `APP_BASE_URL` | `http://localhost:5173` | Frontend URL used for links in emails. |
+| `REMINDER_WORKER_INTERVAL_SECONDS` | `900` | Loop interval (compose only; the CronJob uses its schedule). |
+| `REMINDER_MAX_ATTEMPTS` | `5` | Give up on an email after this many failures. |
+
+### Try it locally
+
+```powershell
+docker compose up --build
+# 1. Register at http://localhost:5173, open Settings, turn on reminder emails.
+# 2. Copy the confirm link from the API logs (no RESEND_API_KEY = logged):
+docker compose logs api | Select-String "notifications/confirm"
+# 3. Give a connection a follow-up a minute from now, wait, then run a pass:
+docker compose run --rm --entrypoint "" reminder-worker python -m app.workers.reminders --once
+```
+
+On Kubernetes, trigger a run without waiting for the schedule:
+
+```bash
+kubectl -n linktrace create job --from=cronjob/reminder-worker reminder-manual-1
+kubectl -n linktrace logs job/reminder-manual-1
+```
+
 ## LinkedIn enrichment
 
 Without a third-party API, `/connections/enrich` normalizes the URL and infers a name from the profile slug. For full job title, company, and email data, configure a provider (e.g. Proxycurl) via:
@@ -431,7 +507,7 @@ Tests use SQLite; CI runs against PostgreSQL.
 
 ## Next steps (not in MVP)
 
-- Email/push notification worker for `/reminders/upcoming`
+- Push (browser/mobile) notifications for `/reminders/upcoming`
 - Celery/Redis background jobs
 - Relationship health scoring
 - AI note summarization

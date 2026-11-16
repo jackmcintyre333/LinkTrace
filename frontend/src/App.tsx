@@ -7,6 +7,8 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { ConnectionsPage } from "./pages/ConnectionsPage";
 import { NewConnectionPage } from "./pages/NewConnectionPage";
 import { ConnectionDetailPage } from "./pages/ConnectionDetailPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { EmailLinkPage } from "./pages/EmailLinkPage";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -63,6 +65,12 @@ export default function App() {
           </PublicOnlyRoute>
         }
       />
+      {/* Opened from links in emails; work whether or not you are signed in. */}
+      <Route path="/notifications/confirm" element={<EmailLinkPage action="confirm" />} />
+      <Route
+        path="/notifications/unsubscribe"
+        element={<EmailLinkPage action="unsubscribe" />}
+      />
       <Route
         element={
           <ProtectedRoute>
@@ -74,6 +82,7 @@ export default function App() {
         <Route path="connections" element={<ConnectionsPage />} />
         <Route path="connections/new" element={<NewConnectionPage />} />
         <Route path="connections/:id" element={<ConnectionDetailPage />} />
+        <Route path="settings" element={<SettingsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

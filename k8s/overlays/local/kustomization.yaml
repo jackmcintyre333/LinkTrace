@@ -24,6 +24,7 @@ configMapGenerator:
     behavior: merge
     literals:
       - CORS_ORIGINS=http://localhost:8080,http://127.0.0.1:8080
+      - APP_BASE_URL=http://localhost:8080
 
 # Dev-only credentials, same as docker-compose.yml. Real environments must not
 # keep secrets in git; on EKS they come from AWS Secrets Manager.
@@ -37,3 +38,5 @@ secretGenerator:
     literals:
       - DATABASE_URL=postgresql+psycopg://postgres:postgres@postgres:5432/linktrace
       - SECRET_KEY=local-dev-secret-change-in-production
+      # Empty: the reminder worker logs emails instead of sending them.
+      - RESEND_API_KEY=

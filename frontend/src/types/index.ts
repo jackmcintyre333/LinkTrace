@@ -91,6 +91,17 @@ export interface ReminderItem {
   notes_summary: string | null;
 }
 
+export interface NotificationSettings {
+  email: string;
+  email_notifications_enabled: boolean;
+  /** True once the user clicked the link in the confirmation email. */
+  email_notifications_confirmed: boolean;
+}
+
+export interface SubscribeResponse extends NotificationSettings {
+  confirmation_sent: boolean;
+}
+
 export interface LinkedInEnrichResponse {
   first_name: string | null;
   last_name: string | null;
