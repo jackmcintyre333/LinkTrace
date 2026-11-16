@@ -9,6 +9,7 @@ Backend-first personal networking CRM. Track connections, interaction history, f
 - **SQLAlchemy 2** — ORM
 - **Alembic** — migrations
 - **JWT** — authentication
+- **Redis** (optional) — rate limiting and enrichment cache; see [Redis](#redis)
 
 ## Data model
 
@@ -632,6 +633,139 @@ Without a third-party API, `/connections/enrich` normalizes the URL and infers a
 - `LINKEDIN_ENRICHMENT_API_URL` — POST endpoint expecting `{"linkedin_url": "..."}` and returning profile JSON
 - `LINKEDIN_ENRICHMENT_API_KEY` — optional Bearer token
 
+## Redis
+
+Redis sits beside Postgres and does two jobs: rate limiting and caching
+LinkedIn enrichment results. It is optional. Leave `REDIS_URL` unset and the
+API runs exactly as before, minus those two features.
+
+### The rule: only data that is safe to lose
+
+Postgres is the source of truth. Redis keeps everything in memory, saves
+nothing to disk (`--save "" --appendonly no`), and evicts old keys when full.
+So it may only hold things that can vanish without anyone noticing:
+
+| Key | What it is | Expires after | If it disappears |
+|-----|------------|---------------|------------------|
+| `linktrace:rl:login-email:<email>` | Login attempts for one account | 15 min | That window's count restarts |
+| `linktrace:rl:login-ip:<ip>` | Login attempts from one client | 1 min | Same |
+| `linktrace:rl:enrich-user:<user id>` | Enrich calls by one user | 1 hour | Same |
+| `linktrace:enrich:v1:<profile url>` | A successful enrichment response | 7 days | The next lookup calls the API again |
+
+A cache is not a backup. It only speeds up reads while Postgres is healthy;
+it can't stand in for Postgres when Postgres is down. Connections,
+interactions, and users are never stored in Redis.
+
+### When Redis is down
+
+Every Redis call goes through `OptionalRedis.run` ([app/db/redis_client.py](app/db/redis_client.py)).
+On any Redis error it logs a warning, returns `None`, and skips Redis for 5
+seconds so requests don't each wait out a timeout. Callers treat `None` as
+"no Redis": rate limits let the request through and the cache acts as a
+miss. `/health` reports `"redis": "ok" | "down" | "disabled"` but stays 200,
+so a Redis outage never makes Kubernetes restart healthy API pods.
+
+### Rate limits
+
+[app/api/rate_limit.py](app/api/rate_limit.py) uses a fixed window: `INCR`
+the key, and on the window's first request give it an expiry with
+`EXPIRE ... NX`, all in one `MULTI` round trip. Past the limit the API
+returns **429** with `Retry-After` set to the key's remaining TTL.
+
+| Endpoint | Limit |
+|----------|-------|
+| `POST /auth/login` | 10 per email per 15 min, and 30 per client IP per minute |
+| `POST /connections/enrich` | 30 per user per hour |
+
+Counters live in Redis rather than in the API process, so the limit holds
+across any number of API replicas.
+
+The per-IP limit needs the real client IP, but behind Traefik/ALB and nginx
+the TCP peer is always a proxy. The Docker image sets `FORWARDED_ALLOW_IPS`
+to the private ranges, so uvicorn walks `X-Forwarded-For` from the right and
+takes the first public address; a client can't dodge the limit by sending its
+own header. In docker compose, requests to `localhost:8000` all appear as the
+Docker gateway (`172.x.x.x`) and share one per-IP counter; the per-email
+limit is unaffected.
+
+### Enrichment cache
+
+`_enrich_cached` in [app/services/linkedin_enrichment.py](app/services/linkedin_enrichment.py)
+is cache-aside: `GET` the key, on a miss call the API and `SET` the result
+with a 7-day TTL. The key is the normalized profile URL, so
+`http://linkedin.com/in/x/` and `https://www.linkedin.com/in/x` share an
+entry, and it is shared across users because a public profile looks the same
+to everyone. Failed calls and the no-API slug fallback are never cached. The
+cached responses contain email and phone numbers, which is why Redis has a
+password and is only reachable inside the compose network or cluster.
+
+### Benchmark
+
+```powershell
+docker run --rm -d --name bench-redis -p 6380:6379 redis:7
+py scripts/bench_redis.py --redis-url redis://localhost:6380/0
+docker stop bench-redis
+```
+
+A stub enrichment API that takes 500 ms stands in for the real provider.
+Results on a dev laptop (20 requests each):
+
+| Scenario | p50 ms | p95 ms |
+|---|---|---|
+| Enrich, no Redis | 519 | 592 |
+| Enrich, Redis cold cache (miss) | 523 | 541 |
+| Enrich, Redis warm cache (hit) | **2.6** | **4.3** |
+| Login, no Redis | 287 | 306 |
+| Login, with Redis rate limit | 246 | 315 |
+
+A cache hit removes the outside call entirely; a miss costs one extra Redis
+round trip, too small to see. Login is dominated by bcrypt (deliberately
+slow password hashing), so the rate-limit check doesn't show up at all; the
+two login rows differ only by noise.
+
+### Look inside
+
+```powershell
+docker compose exec redis redis-cli -a redis-dev-password
+```
+
+```text
+SCAN 0 MATCH linktrace:* COUNT 100     # list keys
+TTL linktrace:rl:login-email:you@example.com
+GET linktrace:enrich:v1:https://www.linkedin.com/in/someone
+MONITOR                                # watch every command live; Ctrl+C to stop
+FLUSHDB                                # safe: everything here is disposable
+```
+
+In docker compose Redis has no host port and the password comes from
+`REDIS_PASSWORD` (default `redis-dev-password`). On the local k3d cluster it
+runs from [k8s/overlays/local/redis.yaml](k8s/overlays/local/redis.yaml);
+a real environment should use a managed Redis and only change `REDIS_URL`.
+
+### What Redis is deliberately not doing
+
+- **Caching connections, timelines, or the per-request user lookup.** Every
+  write would have to delete the matching cache entries, and a missed one
+  shows a user stale data. These queries hit indexes and take about a
+  millisecond, so there is nothing to win yet.
+- **Running the reminder worker.** Postgres already is the queue
+  (`FOR UPDATE SKIP LOCKED`, idempotent enqueue) and survives crashes. A
+  Redis queue would be less reliable, not more.
+
+### Scaling to many users
+
+In order, and only when measurements say so:
+
+1. **More API replicas.** Rate limits already work across them. Move
+   migrations into a one-off Job first (see [k8s/base/api.yaml](k8s/base/api.yaml)).
+2. **Connection pooling** (PgBouncer or RDS Proxy), so many API pods don't
+   exhaust Postgres connections.
+3. **A read replica** for heavy read endpoints.
+4. **Caching specific reads**, chosen by profiling slow endpoints, with
+   explicit invalidation on every write path.
+5. **Managed, highly available Redis** once rate limiting matters enough
+   that a Redis outage (limits switched off) is no longer acceptable.
+
 ## Migrations
 
 ```bash
@@ -650,7 +784,6 @@ Tests use SQLite; CI runs against PostgreSQL.
 ## Next steps (not in MVP)
 
 - Push (browser/mobile) notifications for `/reminders/upcoming`
-- Celery/Redis background jobs
 - Relationship health scoring
 - AI note summarization
 - LLM-assisted column mapping for sheets the import rules can't read
