@@ -10,6 +10,7 @@ labels:
 
 resources:
   - api.yaml
+  - reminder-worker.yaml
   - frontend.yaml
   - ingress.yaml
 
@@ -28,3 +29,5 @@ configMapGenerator:
     literals:
       - FOLLOWUP_DAYS=180
       - CORS_ORIGINS=http://localhost
+      - APP_BASE_URL=http://localhost
+      - EMAIL_FROM=LinkTrace <onboarding@resend.dev>

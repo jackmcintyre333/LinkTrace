@@ -11,6 +11,13 @@ class Settings(BaseSettings):
     linkedin_enrichment_api_url: str | None = None
     linkedin_enrichment_api_key: str | None = None
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # Reminder emails. Without RESEND_API_KEY emails are logged, not sent.
+    resend_api_key: str | None = None
+    email_from: str = "LinkTrace <onboarding@resend.dev>"
+    app_base_url: str = "http://localhost:5173"
+    email_confirm_token_hours: int = 48
+    reminder_worker_interval_seconds: int = 900
+    reminder_max_attempts: int = 5
 
 
 settings = Settings()

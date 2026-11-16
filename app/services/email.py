@@ -1,0 +1,126 @@
+import logging
+from dataclasses import dataclass
+from html import escape
+
+import httpx
+
+from app.config import settings
+from app.models.connection import Connection
+from app.models.user import User
+
+logger = logging.getLogger(__name__)
+
+RESEND_API_URL = "https://api.resend.com/emails"
+
+
+class EmailSendError(Exception):
+    pass
+
+
+@dataclass
+class EmailMessage:
+    subject: str
+    html: str
+    text: str
+
+
+def send_email(to: str, message: EmailMessage, idempotency_key: str | None = None) -> str | None:
+    """Send through Resend and return its message id.
+
+    Without RESEND_API_KEY the email is logged instead, so local runs and demos
+    work with no provider account. ``idempotency_key`` lets Resend drop a
+    duplicate if the worker crashed after sending but before recording it.
+    """
+    if not settings.resend_api_key:
+        logger.info("RESEND_API_KEY not set; not sending email to %s: %s\n%s", to, message.subject, message.text)
+        return None
+
+    headers = {"Authorization": f"Bearer {settings.resend_api_key}"}
+    if idempotency_key:
+        headers["Idempotency-Key"] = idempotency_key
+    try:
+        response = httpx.post(
+            RESEND_API_URL,
+            json={
+                "from": settings.email_from,
+                "to": [to],
+                "subject": message.subject,
+                "html": message.html,
+                "text": message.text,
+            },
+            headers=headers,
+            timeout=15.0,
+        )
+    except httpx.HTTPError as exc:
+        raise EmailSendError(f"Resend request failed: {exc}") from exc
+    if response.status_code >= 300:
+        raise EmailSendError(f"Resend returned {response.status_code}: {response.text[:500]}")
+    return response.json().get("id")
+
+
+def _link(path: str) -> str:
+    return f"{settings.app_base_url.rstrip('/')}{path}"
+
+
+def render_confirmation_email(user: User, token: str) -> EmailMessage:
+    url = _link(f"/notifications/confirm?token={token}")
+    name = user.first_name or "there"
+    text = (
+        f"Hi {name},\n\n"
+        "Confirm that you want LinkTrace to email you when a follow-up with one of "
+        f"your connections is due:\n\n{url}\n\n"
+        f"This link expires in {settings.email_confirm_token_hours} hours. "
+        "If you didn't ask for this, ignore this email and nothing will be sent."
+    )
+    html = (
+        f"<p>Hi {escape(name)},</p>"
+        "<p>Confirm that you want LinkTrace to email you when a follow-up with one "
+        "of your connections is due.</p>"
+        f'<p><a href="{escape(url)}">Confirm reminder emails</a></p>'
+        f"<p>This link expires in {settings.email_confirm_token_hours} hours. "
+        "If you didn't ask for this, ignore this email and nothing will be sent.</p>"
+    )
+    return EmailMessage(subject="Confirm your LinkTrace reminder emails", html=html, text=text)
+
+
+def render_reminder_email(user: User, connection: Connection, unsubscribe_token: str) -> EmailMessage:
+    person = " ".join(p for p in (connection.first_name, connection.last_name) if p) or (
+        connection.email or connection.linkedin_url or "a connection"
+    )
+    connection_url = _link(f"/connections/{connection.id}")
+    unsubscribe_url = _link(f"/notifications/unsubscribe?token={unsubscribe_token}")
+    name = user.first_name or "there"
+
+    details_text = []
+    details_html = []
+    if connection.job_title or connection.company:
+        role = " at ".join(p for p in (connection.job_title, connection.company) if p)
+        details_text.append(role)
+        details_html.append(f"<p>{escape(role)}</p>")
+    if connection.linkedin_url:
+        details_text.append(f"LinkedIn: {connection.linkedin_url}")
+        details_html.append(f'<p><a href="{escape(connection.linkedin_url)}">LinkedIn profile</a></p>')
+    if connection.notes_summary:
+        details_text.append(f"Notes: {connection.notes_summary}")
+        details_html.append(f"<p><strong>Notes:</strong> {escape(connection.notes_summary)}</p>")
+
+    text = "\n".join(
+        [
+            f"Hi {name},",
+            "",
+            f"It's time to follow up with {person}.",
+            *details_text,
+            "",
+            f"Open in LinkTrace: {connection_url}",
+            "",
+            f"Stop reminder emails: {unsubscribe_url}",
+        ]
+    )
+    html = (
+        f"<p>Hi {escape(name)},</p>"
+        f"<p>It's time to follow up with <strong>{escape(person)}</strong>.</p>"
+        + "".join(details_html)
+        + f'<p><a href="{escape(connection_url)}">Open in LinkTrace</a></p>'
+        + f'<p style="font-size:12px;color:#666"><a href="{escape(unsubscribe_url)}">Stop reminder emails</a></p>'
+    )
+    return EmailMessage(subject=f"Time to follow up with {person}", html=html, text=text)

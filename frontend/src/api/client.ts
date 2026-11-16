@@ -5,7 +5,9 @@ import type {
   Interaction,
   InteractionCreate,
   LinkedInEnrichResponse,
+  NotificationSettings,
   ReminderItem,
+  SubscribeResponse,
   TokenResponse,
   User,
 } from "../types";
@@ -132,6 +134,28 @@ export const api = {
     }),
 
   upcomingReminders: () => request<ReminderItem[]>("/reminders/upcoming"),
+
+  notificationSettings: () => request<NotificationSettings>("/notifications/settings"),
+
+  subscribeEmailReminders: () =>
+    request<SubscribeResponse>("/notifications/email/subscribe", { method: "POST" }),
+
+  unsubscribeEmailReminders: () =>
+    request<NotificationSettings>("/notifications/email/unsubscribe", { method: "POST" }),
+
+  // The two below come from links in emails, so they carry a signed token
+  // instead of the login session.
+  confirmEmailReminders: (token: string) =>
+    request<NotificationSettings>("/notifications/email/confirm", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }, false),
+
+  unsubscribeEmailRemindersByLink: (token: string) =>
+    request<void>("/notifications/email/unsubscribe-link", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }, false),
 };
 
 export { ApiError };
