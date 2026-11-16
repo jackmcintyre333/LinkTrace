@@ -76,3 +76,26 @@ def test_login_counter_expires_in_redis(redis_client, fake_redis):
     _login(redis_client)
     ttl = asyncio.run(fake_redis.ttl("linktrace:rl:login-email:user@example.com"))
     assert 0 < ttl <= 900
+
+
+def _auth(client, email="user@example.com"):
+    _register(client, email=email)
+    return {"Authorization": f"Bearer {_login(client, email=email).json()['access_token']}"}
+
+
+def _enrich(client, headers, url="https://www.linkedin.com/in/sarah-johnson"):
+    return client.post("/connections/enrich", headers=headers, json={"linkedin_url": url})
+
+
+def test_enrich_limited_per_user(redis_client, monkeypatch):
+    from app.api import rate_limit
+
+    monkeypatch.setattr(rate_limit, "ENRICH_PER_USER", rate_limit.Limit("enrich-user", 2, 3600))
+    alice = _auth(redis_client, "alice@example.com")
+    bob = _auth(redis_client, "bob@example.com")
+
+    assert _enrich(redis_client, alice).status_code == 200
+    assert _enrich(redis_client, alice).status_code == 200
+    assert _enrich(redis_client, alice).status_code == 429
+    # Counted per user, so Bob is unaffected.
+    assert _enrich(redis_client, bob).status_code == 200
