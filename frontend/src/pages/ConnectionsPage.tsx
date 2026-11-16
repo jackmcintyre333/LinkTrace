@@ -57,12 +57,20 @@ export function ConnectionsPage() {
             {connections.length} people in your network
           </p>
         </div>
-        <Link
-          to="/connections/new"
-          className="inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
-        >
-          Add connection
-        </Link>
+        <div className="flex gap-2">
+          <Link
+            to="/connections/import"
+            className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Import
+          </Link>
+          <Link
+            to="/connections/new"
+            className="inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+          >
+            Add connection
+          </Link>
+        </div>
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row">

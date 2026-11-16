@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.deps import configure_session_factory
 from app.config import settings
-from app.api.routes import auth, connections, notifications, reminders
+from app.api.routes import auth, connections, imports, notifications, reminders
 from app.db.session import build_session_factory, create_engine_for_url, init_db
 
 ## Initialize the FAST API app
@@ -35,6 +35,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
     )
 
     app.include_router(auth.router)
+    app.include_router(imports.router)
     app.include_router(connections.router)
     app.include_router(reminders.router)
     app.include_router(notifications.router)

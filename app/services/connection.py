@@ -42,7 +42,18 @@ def list_connections(db: Session, user_id: UUID) -> list[Connection]:
     return list(db.scalars(stmt).all())
 
 
-def create_connection(db: Session, user_id: UUID, payload: ConnectionCreate) -> Connection:
+def create_connection(
+    db: Session,
+    user_id: UUID,
+    payload: ConnectionCreate,
+    added_at: datetime | None = None,
+    last_contacted_at: datetime | None = None,
+) -> Connection:
+    """Create a connection and its first history row.
+
+    ``added_at`` backdates that history row and the follow-up it schedules
+    (used by spreadsheet import); it defaults to now.
+    """
     connection = Connection(
         user_id=user_id,
         first_name=payload.first_name,
@@ -55,13 +66,14 @@ def create_connection(db: Session, user_id: UUID, payload: ConnectionCreate) -> 
         status=payload.status.value,
         source=payload.source,
         notes_summary=payload.notes_summary,
+        last_contacted_at=last_contacted_at,
     )
     if payload.status == ConnectionStatus.CONNECTED:
-        connection.next_followup_at = default_followup_date()
+        connection.next_followup_at = default_followup_date(added_at)
     db.add(connection)
     db.flush()  # assigns connection.id for the history row
     # First history entry: when this person entered the network, and as what.
-    record_status_change(db, connection, None, connection.status)
+    record_status_change(db, connection, None, connection.status, when=added_at)
     db.commit()
     db.refresh(connection)
     return connection

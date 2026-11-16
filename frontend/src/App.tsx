@@ -6,6 +6,7 @@ import { RegisterPage } from "./pages/RegisterPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ConnectionsPage } from "./pages/ConnectionsPage";
 import { NewConnectionPage } from "./pages/NewConnectionPage";
+import { ImportConnectionsPage } from "./pages/ImportConnectionsPage";
 import { ConnectionDetailPage } from "./pages/ConnectionDetailPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { EmailLinkPage } from "./pages/EmailLinkPage";
@@ -81,6 +82,7 @@ export default function App() {
         <Route index element={<DashboardPage />} />
         <Route path="connections" element={<ConnectionsPage />} />
         <Route path="connections/new" element={<NewConnectionPage />} />
+        <Route path="connections/import" element={<ImportConnectionsPage />} />
         <Route path="connections/:id" element={<ConnectionDetailPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>

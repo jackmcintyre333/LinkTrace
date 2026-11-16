@@ -1,0 +1,284 @@
+import io
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from openpyxl import Workbook
+
+from app.config import settings
+from app.models.enums import ConnectionStatus
+from app.services.spreadsheet_import import (
+    field_for_header,
+    parse_date,
+    parse_status,
+    split_name,
+)
+
+FIXTURE = Path(__file__).parent / "fixtures" / "sample_connections.csv"
+
+
+def _when(iso: str) -> datetime:
+    value = datetime.fromisoformat(iso)
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def _preview(client, auth_headers, content: bytes | None = None, filename="sheet.csv"):
+    content = FIXTURE.read_bytes() if content is None else content
+    return client.post(
+        "/connections/import/preview",
+        headers=auth_headers,
+        files={"file": (filename, content)},
+    )
+
+
+def _importable(rows):
+    """What the UI ticks by default: rows with no errors and no duplicate."""
+    return [
+        r for r in rows
+        if r["duplicate_of"] is None and not any(i["level"] == "error" for i in r["issues"])
+    ]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("Ada Lovelace", ("Ada", "Lovelace", False)),
+        ("Owen L.", ("Owen", "L.", False)),
+        ("Mary Ann Smith", ("Mary", "Ann Smith", False)),
+        ("Nick Giannotti, SHRM-CP", ("Nick", "Giannotti", False)),
+        ("Alan Turing, PhD", ("Alan", "Turing", False)),
+        ("Giannotti, Nick", ("Nick", "Giannotti", False)),
+        ("Uncle Paul", ("Uncle Paul", None, True)),
+        ("Tusa's Dad", ("Tusa's Dad", None, True)),
+        ("Kelly - Family", ("Kelly - Family", None, True)),
+        ("Cher", ("Cher", None, False)),
+    ],
+)
+def test_split_name(value, expected):
+    assert split_name(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("6/17/2026", date(2026, 6, 17)),
+        ("June 18th, 2026", date(2026, 6, 18)),
+        ("Sept 1, 2025", date(2025, 9, 1)),
+        ("2026-06-17", date(2026, 6, 17)),
+        ("2026-06-17 00:00:00", date(2026, 6, 17)),
+        ("someday", None),
+    ],
+)
+def test_parse_date(value, expected):
+    assert parse_date(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("Connected", (ConnectionStatus.CONNECTED, None, True)),
+        ("Reached Out To", (ConnectionStatus.PENDING, None, True)),
+        ("Not Connected", (ConnectionStatus.NOT_CONNECTED, None, True)),
+        ("not_connected", (ConnectionStatus.NOT_CONNECTED, None, True)),
+        ("Family", (ConnectionStatus.CONNECTED, "family", True)),
+        ("Maybe", (ConnectionStatus.NOT_CONNECTED, None, False)),
+    ],
+)
+def test_parse_status(value, expected):
+    assert parse_status(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ("Name", "name"),
+        ("Company", "company"),
+        ("Company Name", "company"),
+        ("Contact email", "email"),
+        ("Contact Linkedin", "linkedin_url"),
+        ("Date Connected", "connected_at"),
+        ("LinkedIn Connected", "status"),
+        ("Comments", "notes"),
+        ("First Name", "first_name"),
+        ("Surname", "last_name"),
+        ("Last contacted", None),
+        ("Favourite colour", None),
+    ],
+)
+def test_field_for_header(header, expected):
+    field = field_for_header(header)
+    assert (field.value if field else None) == expected
+
+
+def test_preview_guesses_mapping_and_cleans_rows(client, auth_headers):
+    response = _preview(client, auth_headers)
+    assert response.status_code == 200
+    body = response.json()
+
+    # The title row above the table is skipped.
+    assert body["headers"][0] == "Name"
+    assert body["mapping"] == [
+        "name", "company", "email", "linkedin_url", "connected_at", "notes", "status", "notes",
+    ]
+    rows = {r["row_number"]: r for r in body["rows"]}
+    assert set(rows) == {3, 4, 5, 6, 7, 8, 9, 10}
+
+    ada = rows[3]
+    assert (ada["first_name"], ada["last_name"]) == ("Ada", "Lovelace")
+    assert ada["linkedin_url"] == "https://www.linkedin.com/in/ada-lovelace-123"
+    assert ada["status"] == "connected"
+    assert ada["source"] == "spreadsheet_import"
+    assert ada["connected_at"] == "2026-06-17"
+    assert ada["notes_summary"] == (
+        "Met at a meetup, very helpful\nNotes: https://docs.example.com/ada-notes"
+    )
+    assert ada["issues"] == []
+
+    uncle = rows[4]
+    assert uncle["first_name"] == "Uncle Bob" and uncle["last_name"] is None
+    assert uncle["status"] == "connected" and uncle["source"] == "family"
+    assert [i["field"] for i in uncle["issues"]] == ["first_name"]
+
+    grace = rows[5]
+    assert grace["email"] is None and grace["phone_number"] == "555-123-4567"
+    assert grace["linkedin_url"] == "https://www.linkedin.com/in/grace-hopper"
+    assert grace["status"] == "pending"
+    assert grace["connected_at"] == "2026-06-18"
+
+    alan = rows[6]
+    assert (alan["first_name"], alan["last_name"]) == ("Alan", "Turing")
+    assert alan["linkedin_url"] == "https://www.linkedin.com/in/ACoAAExampleInternalId"
+    assert [i["level"] for i in alan["issues"]] == ["warning"]
+
+    assert rows[7]["status"] == "not_connected"
+    assert {i["field"] for i in rows[7]["issues"]} == {"first_name", "status"}
+
+    assert rows[8]["duplicate_of"] == "Same person as row 3 of this sheet."
+    assert any(i["level"] == "error" for i in rows[9]["issues"])
+
+    linus = rows[10]
+    assert {(i["field"], i["level"]) for i in linus["issues"]} == {
+        ("email", "error"),
+        ("connected_at", "warning"),
+    }
+
+
+def test_preview_flags_existing_connections(client, auth_headers):
+    client.post(
+        "/connections",
+        headers=auth_headers,
+        json={"first_name": "Grace", "linkedin_url": "https://www.linkedin.com/in/Grace-Hopper/"},
+    )
+    rows = {r["row_number"]: r for r in _preview(client, auth_headers).json()["rows"]}
+    assert rows[5]["duplicate_of"] == "Already in your connections as Grace."
+
+
+def test_commit_creates_rows_with_dates(client, auth_headers):
+    rows = _importable(_preview(client, auth_headers).json()["rows"])
+    default_day = date(2025, 9, 1)
+
+    response = client.post(
+        "/connections/import",
+        headers=auth_headers,
+        json={"rows": rows, "default_date": default_day.isoformat()},
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["created"] == len(rows) == 5
+    assert result["duplicates"] == result["failed"] == 0
+
+    connections = {
+        c["first_name"]: c for c in client.get("/connections", headers=auth_headers).json()
+    }
+    followup = timedelta(days=settings.followup_days)
+
+    # A real date from the sheet counts as contact and starts the follow-up.
+    ada = connections["Ada"]
+    sheet_date = datetime(2026, 6, 17, 12, tzinfo=UTC)
+    assert _when(ada["last_contacted_at"]) == sheet_date
+    assert _when(ada["next_followup_at"]) == sheet_date + followup
+    history = client.get(f"/connections/{ada['id']}/interactions", headers=auth_headers).json()
+    assert [(h["interaction_type"], _when(h["interaction_date"])) for h in history] == [
+        ("status_change", sheet_date)
+    ]
+
+    # The default date dates the history and follow-up but isn't contact.
+    uncle = connections["Uncle Bob"]
+    default_at = datetime(2025, 9, 1, 12, tzinfo=UTC)
+    assert uncle["last_contacted_at"] is None
+    assert uncle["source"] == "family"
+    assert _when(uncle["next_followup_at"]) == default_at + followup
+    history = client.get(f"/connections/{uncle['id']}/interactions", headers=auth_headers).json()
+    assert _when(history[0]["interaction_date"]) == default_at
+
+    assert connections["Grace"]["phone_number"] == "555-123-4567"
+    assert connections["Grace"]["next_followup_at"] is None  # pending, not connected
+
+
+def test_commit_rechecks_rows(client, auth_headers):
+    rows = _importable(_preview(client, auth_headers).json()["rows"])
+    first = client.post(
+        "/connections/import",
+        headers=auth_headers,
+        json={"rows": rows[:1], "default_date": "2025-09-01"},
+    )
+    assert first.json()["created"] == 1
+
+    edited = dict(rows[1], email="still not an email")
+    response = client.post(
+        "/connections/import",
+        headers=auth_headers,
+        json={"rows": [rows[0], edited], "default_date": "2025-09-01"},
+    )
+    outcomes = [(r["row_number"], r["outcome"]) for r in response.json()["results"]]
+    assert outcomes == [(rows[0]["row_number"], "duplicate"), (rows[1]["row_number"], "failed")]
+
+
+def test_remap_rereads_columns(client, auth_headers):
+    body = _preview(client, auth_headers).json()
+    mapping = ["ignore" if h == "Comments" else m for h, m in zip(body["headers"], body["mapping"])]
+    response = client.post(
+        "/connections/import/remap",
+        headers=auth_headers,
+        json={
+            "headers": body["headers"],
+            "cells": body["cells"],
+            "row_numbers": body["row_numbers"],
+            "mapping": mapping,
+        },
+    )
+    assert response.status_code == 200
+    ada = response.json()["rows"][0]
+    # Notes is now the only notes column, so it goes in unlabelled.
+    assert ada["notes_summary"] == "https://docs.example.com/ada-notes"
+
+
+def test_preview_reads_xlsx(client, auth_headers):
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["Name", "Company", "Phone", "Date Connected"])
+    sheet.append(["Ada Lovelace", "Analytical Engines", 5551234567, datetime(2026, 6, 17)])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+
+    response = _preview(client, auth_headers, buffer.getvalue(), "sheet.xlsx")
+    assert response.status_code == 200
+    row = response.json()["rows"][0]
+    assert row["phone_number"] == "5551234567"
+    assert row["connected_at"] == "2026-06-17"
+
+
+@pytest.mark.parametrize(
+    ("content", "filename", "message"),
+    [
+        (b"Name,Company\nAda,X\n", "sheet.txt", "Upload a .csv or .xlsx file."),
+        (b"not a zip", "sheet.xlsx", "Couldn't read this .xlsx file."),
+        (b"Name,Company\n" + b"Ada,X\n" * 1001, "sheet.csv", "limit is 1,000"),
+        (b"x" * (5 * 1024 * 1024 + 1), "sheet.csv", "larger than 5 MB"),
+    ],
+    ids=["wrong-extension", "corrupt-xlsx", "too-many-rows", "too-large"],
+)
+def test_preview_rejects_bad_files(client, auth_headers, content, filename, message):
+    response = _preview(client, auth_headers, content, filename)
+    assert response.status_code == 400
+    assert message in response.json()["detail"]
