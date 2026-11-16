@@ -1,4 +1,8 @@
-export type ConnectionStatus = "not_connected" | "connected" | "pending";
+// "unknown" is only set by spreadsheet import; users can't choose it.
+export type ConnectionStatus = "not_connected" | "connected" | "pending" | "unknown";
+
+/** Info the app asks the user to fill in (see ConnectionResponse.missing_fields). */
+export type MissingField = "status" | "connected_on" | "notes_summary" | "linkedin_url" | "company";
 
 export type InteractionType =
   | "outreach"
@@ -37,6 +41,11 @@ export interface Connection {
   last_contacted_at: string | null;
   next_followup_at: string | null;
   notes_summary: string | null;
+  /** YYYY-MM-DD */
+  connected_on: string | null;
+  linkedin_not_applicable: boolean;
+  company_not_applicable: boolean;
+  missing_fields: MissingField[];
   created_at: string;
   updated_at: string;
 }
@@ -52,6 +61,9 @@ export interface ConnectionCreate {
   status?: ConnectionStatus;
   source?: string | null;
   notes_summary?: string | null;
+  connected_on?: string | null;
+  linkedin_not_applicable?: boolean;
+  company_not_applicable?: boolean;
 }
 
 export interface ConnectionUpdate extends ConnectionCreate {
@@ -118,4 +130,71 @@ export interface LinkedInEnrichResponse {
 export interface TokenResponse {
   access_token: string;
   token_type: string;
+}
+
+export type ImportField =
+  | "name"
+  | "first_name"
+  | "last_name"
+  | "email"
+  | "phone_number"
+  | "linkedin_url"
+  | "company"
+  | "job_title"
+  | "status"
+  | "connected_at"
+  | "notes"
+  | "extra"
+  | "ignore";
+
+export interface ImportIssue {
+  level: "warning" | "error";
+  message: string;
+  field: string | null;
+}
+
+export interface ImportRow {
+  row_number: number;
+  first_name: string | null;
+  last_name: string | null;
+  email: string | null;
+  phone_number: string | null;
+  linkedin_url: string | null;
+  company: string | null;
+  job_title: string | null;
+  status: ConnectionStatus;
+  source: string | null;
+  notes_summary: string | null;
+  /** YYYY-MM-DD; null means "use the import's default date". */
+  connected_at: string | null;
+}
+
+export interface ImportPreviewRow extends ImportRow {
+  issues: ImportIssue[];
+  duplicate_of: string | null;
+}
+
+export interface ImportGrid {
+  headers: string[];
+  cells: string[][];
+  row_numbers: number[];
+}
+
+export interface ImportPreview extends ImportGrid {
+  mapping: ImportField[];
+  rows: ImportPreviewRow[];
+}
+
+export interface ImportRowResult {
+  row_number: number;
+  outcome: "created" | "duplicate" | "failed";
+  message: string | null;
+  connection_id: string | null;
+}
+
+export interface ImportResult {
+  created: number;
+  duplicates: number;
+  failed: number;
+  results: ImportRowResult[];
 }

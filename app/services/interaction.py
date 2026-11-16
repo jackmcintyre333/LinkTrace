@@ -71,6 +71,8 @@ def create_interaction(
             status_from = connection.status
             status_to = ConnectionStatus.CONNECTED.value
             connection.status = status_to
+            if connection.connected_on is None:
+                connection.connected_on = interaction_date.date()
 
     # One row holds the whole event: what happened, when, the status move it
     # caused, and the follow-up it scheduled.

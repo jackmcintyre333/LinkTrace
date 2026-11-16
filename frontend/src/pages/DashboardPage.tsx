@@ -43,6 +43,8 @@ export function DashboardPage() {
   const connected = connections.filter((c) => c.status === "connected").length;
   const pending = connections.filter((c) => c.status === "pending").length;
   const notConnected = connections.filter((c) => c.status === "not_connected").length;
+  const unknown = connections.filter((c) => c.status === "unknown").length;
+  const needsInfo = connections.filter((c) => c.missing_fields.length > 0).length;
 
   return (
     <div className="space-y-8">
@@ -61,12 +63,40 @@ export function DashboardPage() {
         </Link>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className={`grid gap-4 ${unknown > 0 ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}>
         <StatCard label="Total" value={connections.length} />
         <StatCard label="Connected" value={connected} color="text-emerald-600" />
         <StatCard label="Pending" value={pending} color="text-amber-600" />
         <StatCard label="Not connected" value={notConnected} />
+        {unknown > 0 && <StatCard label="Unknown" value={unknown} color="text-slate-500" />}
       </div>
+
+      {needsInfo > 0 && (
+        <div className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-semibold text-amber-900">
+              {needsInfo} connection{needsInfo === 1 ? " is" : "s are"} missing info
+            </p>
+            <p className="text-sm text-amber-800">
+              Status, when you connected, notes, LinkedIn or company. It takes a few seconds each.
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <Link
+              to="/connections?filter=needs-info"
+              className="rounded-lg border border-amber-300 bg-white px-4 py-2 text-sm font-medium text-amber-900 hover:bg-amber-100"
+            >
+              See list
+            </Link>
+            <Link
+              to="/connections/review"
+              className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+            >
+              Fill in missing info
+            </Link>
+          </div>
+        </div>
+      )}
 
       <section>
         <div className="mb-4 flex items-center justify-between">

@@ -44,7 +44,10 @@ import_images() {
 build_and_import() {
   if [[ "$SKIP_BUILD" != "1" ]]; then
     docker build --target production -t linktrace-api:dev "$ROOT"
-    docker build --build-arg VITE_API_URL=/api -t linktrace-frontend:dev "$ROOT/frontend"
+    # Git Bash on Windows rewrites "VITE_API_URL=/api" into
+    # "C:/Program Files/Git/api" unless that argument is excluded from path
+    # conversion. No-op elsewhere.
+    MSYS2_ARG_CONV_EXCL="VITE_API_URL=" docker build --build-arg VITE_API_URL=/api -t linktrace-frontend:dev "$ROOT/frontend"
   fi
   import_images linktrace-api:dev linktrace-frontend:dev
 }

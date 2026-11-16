@@ -2,6 +2,11 @@ import type {
   Connection,
   ConnectionCreate,
   ConnectionUpdate,
+  ImportField,
+  ImportGrid,
+  ImportPreview,
+  ImportResult,
+  ImportRow,
   Interaction,
   InteractionCreate,
   LinkedInEnrichResponse,
@@ -41,7 +46,8 @@ async function request<T>(
   auth = true,
 ): Promise<T> {
   const headers: Record<string, string> = {
-    "Content-Type": "application/json",
+    // File uploads need the browser to set the multipart boundary itself.
+    ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
     ...(options.headers as Record<string, string>),
   };
 
@@ -122,6 +128,24 @@ export const api = {
     request<LinkedInEnrichResponse>("/connections/enrich", {
       method: "POST",
       body: JSON.stringify({ linkedin_url }),
+    }),
+
+  previewImport: (file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return request<ImportPreview>("/connections/import/preview", { method: "POST", body });
+  },
+
+  remapImport: (grid: ImportGrid, mapping: ImportField[]) =>
+    request<ImportPreview>("/connections/import/remap", {
+      method: "POST",
+      body: JSON.stringify({ ...grid, mapping }),
+    }),
+
+  commitImport: (rows: ImportRow[], default_date: string) =>
+    request<ImportResult>("/connections/import", {
+      method: "POST",
+      body: JSON.stringify({ rows, default_date }),
     }),
 
   listInteractions: (connectionId: string) =>

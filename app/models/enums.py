@@ -5,6 +5,9 @@ class ConnectionStatus(str, enum.Enum):
     NOT_CONNECTED = "not_connected"
     CONNECTED = "connected"
     PENDING = "pending"
+    # Only set by spreadsheet import when a row's status is blank. Users can't
+    # pick it; it's shown as "needs info" until they choose a real status.
+    UNKNOWN = "unknown"
 
 
 class InteractionType(str, enum.Enum):

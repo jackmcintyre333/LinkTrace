@@ -1,0 +1,52 @@
+from fastapi import APIRouter, HTTPException, UploadFile, status
+
+from app.api.deps import CurrentUserId, DbSession
+from app.schemas.spreadsheet_import import (
+    ImportCommitRequest,
+    ImportCommitResponse,
+    ImportPreviewResponse,
+    ImportRemapRequest,
+)
+from app.services import spreadsheet_import as import_service
+
+router = APIRouter(prefix="/connections/import", tags=["connections"])
+
+
+@router.post("/preview", response_model=ImportPreviewResponse)
+def preview_import(
+    file: UploadFile,
+    db: DbSession,
+    user_id: CurrentUserId,
+) -> ImportPreviewResponse:
+    # Read one byte past the limit so an oversized file is detected without
+    # loading all of it.
+    content = file.file.read(import_service.MAX_IMPORT_BYTES + 1)
+    try:
+        return import_service.preview_file(db, user_id, file.filename or "", content)
+    except import_service.ImportFileError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.post("/remap", response_model=ImportPreviewResponse)
+def remap_import(
+    payload: ImportRemapRequest,
+    db: DbSession,
+    user_id: CurrentUserId,
+) -> ImportPreviewResponse:
+    if len(payload.mapping) != len(payload.headers) or len(payload.cells) != len(payload.row_numbers):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Mapping must have one entry per header, and one row number per row.",
+        )
+    return import_service.remap(
+        db, user_id, payload.headers, payload.cells, payload.row_numbers, payload.mapping
+    )
+
+
+@router.post("", response_model=ImportCommitResponse)
+def commit_import(
+    payload: ImportCommitRequest,
+    db: DbSession,
+    user_id: CurrentUserId,
+) -> ImportCommitResponse:
+    return import_service.commit_import(db, user_id, payload.rows, payload.default_date)

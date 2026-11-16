@@ -1,0 +1,10 @@
+Example Networking Tracker,,,,,,,
+Name,Company,Contact email,Contact Linkedin,Date Connected,Comments,LinkedIn Connected,Notes
+Ada Lovelace,Analytical Engines,ada@example.com,https://www.linkedin.com/in/ada-lovelace-123/,6/17/2026,"Met at a meetup, very helpful",Connected,https://docs.example.com/ada-notes
+Uncle Bob,Widgets Inc,,,,Family friend,Family,
+Grace Hopper,Navy Labs,555-123-4567,http://linkedin.com/in/grace-hopper?utm_source=share_via,"June 18th, 2026",Reached out about compilers,Reached Out To,
+"Alan Turing, PhD",Bletchley,,https://www.linkedin.com/in/ACoAAExampleInternalId?lipi=urn%3Ali%3Apage,,,Not Connected,
+Pat's Dad,Acme,,,,,Maybe,
+Ada L.,Analytical Engines,,https://linkedin.com/in/ada-lovelace-123,,Same person as row 3,Connected,
+,,,,,No identifier at all,,
+Linus Example,Kernel Co,not-an-email,,someday,,,
