@@ -1,7 +1,8 @@
-from datetime import datetime
+from datetime import date, datetime
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field, HttpUrl
+from pydantic import BaseModel, EmailStr, Field, HttpUrl, computed_field
 
 from app.models.enums import ConnectionStatus
 
@@ -17,6 +18,9 @@ class ConnectionCreate(BaseModel):
     status: ConnectionStatus = ConnectionStatus.NOT_CONNECTED
     source: str | None = None
     notes_summary: str | None = None
+    connected_on: date | None = None
+    linkedin_not_applicable: bool = False
+    company_not_applicable: bool = False
 
 
 class ConnectionUpdate(BaseModel):
@@ -31,6 +35,14 @@ class ConnectionUpdate(BaseModel):
     source: str | None = None
     notes_summary: str | None = None
     next_followup_at: datetime | None = None
+    connected_on: date | None = None
+    linkedin_not_applicable: bool | None = None
+    company_not_applicable: bool | None = None
+
+
+# Info the app nudges the user to fill in. Phone, email and job title are
+# optional and never asked for.
+MissingField = Literal["status", "connected_on", "notes_summary", "linkedin_url", "company"]
 
 
 class ConnectionResponse(BaseModel):
@@ -47,10 +59,30 @@ class ConnectionResponse(BaseModel):
     last_contacted_at: datetime | None
     next_followup_at: datetime | None
     notes_summary: str | None
+    connected_on: date | None
+    linkedin_not_applicable: bool
+    company_not_applicable: bool
     created_at: datetime
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+    @computed_field
+    @property
+    def missing_fields(self) -> list[MissingField]:
+        """What still needs filling in, in the order the UI asks for it."""
+        missing: list[MissingField] = []
+        if self.status == ConnectionStatus.UNKNOWN.value:
+            missing.append("status")
+        if self.status == ConnectionStatus.CONNECTED.value and self.connected_on is None:
+            missing.append("connected_on")
+        if not (self.notes_summary or "").strip():
+            missing.append("notes_summary")
+        if not self.linkedin_url and not self.linkedin_not_applicable:
+            missing.append("linkedin_url")
+        if not self.company and not self.company_not_applicable:
+            missing.append("company")
+        return missing
 
 
 class LinkedInEnrichRequest(BaseModel):

@@ -51,7 +51,8 @@ class ImportRow(BaseModel):
     linkedin_url: str | None = None
     company: str | None = None
     job_title: str | None = None
-    status: ConnectionStatus = ConnectionStatus.NOT_CONNECTED
+    # Blank in the sheet means we don't know, not "not connected".
+    status: ConnectionStatus = ConnectionStatus.UNKNOWN
     source: str | None = None
     notes_summary: str | None = None
     connected_at: date | None = None

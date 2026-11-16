@@ -1,4 +1,8 @@
-export type ConnectionStatus = "not_connected" | "connected" | "pending";
+// "unknown" is only set by spreadsheet import; users can't choose it.
+export type ConnectionStatus = "not_connected" | "connected" | "pending" | "unknown";
+
+/** Info the app asks the user to fill in (see ConnectionResponse.missing_fields). */
+export type MissingField = "status" | "connected_on" | "notes_summary" | "linkedin_url" | "company";
 
 export type InteractionType =
   | "outreach"
@@ -37,6 +41,11 @@ export interface Connection {
   last_contacted_at: string | null;
   next_followup_at: string | null;
   notes_summary: string | null;
+  /** YYYY-MM-DD */
+  connected_on: string | null;
+  linkedin_not_applicable: boolean;
+  company_not_applicable: boolean;
+  missing_fields: MissingField[];
   created_at: string;
   updated_at: string;
 }
@@ -52,6 +61,9 @@ export interface ConnectionCreate {
   status?: ConnectionStatus;
   source?: string | null;
   notes_summary?: string | null;
+  connected_on?: string | null;
+  linkedin_not_applicable?: boolean;
+  company_not_applicable?: boolean;
 }
 
 export interface ConnectionUpdate extends ConnectionCreate {

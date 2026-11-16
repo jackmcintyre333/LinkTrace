@@ -36,8 +36,8 @@ from app.services.linkedin_enrichment import normalize_linkedin_url, validate_li
 
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
 HEADER_SCAN_ROWS = 10
-IMPORT_SOURCE = "spreadsheet_import"
-FAMILY_SOURCE = "family"
+# Saved as "How you met"; other rows leave it for the user to fill in.
+FAMILY_SOURCE = "Family"
 
 # Column widths in the connections table; longer values would fail on insert.
 _MAX_LENGTHS = {
@@ -273,7 +273,7 @@ def parse_status(value: str) -> tuple[ConnectionStatus, str | None, bool]:
     for status, words in _STATUS_WORDS.items():
         if key in words:
             return status, None, True
-    return ConnectionStatus.NOT_CONNECTED, None, False
+    return ConnectionStatus.UNKNOWN, None, False
 
 
 def parse_date(value: str) -> date | None:
@@ -371,7 +371,7 @@ def build_row(
                 issues.append(ImportIssue(
                     level="warning",
                     field="status",
-                    message=f"Unrecognised status '{value}'; set to not connected.",
+                    message=f"Unrecognised status '{value}'; set to unknown.",
                 ))
         elif field == ImportField.CONNECTED_AT:
             parsed = parse_date(value)
@@ -392,7 +392,7 @@ def build_row(
 
     row = ImportRow(
         row_number=row_number,
-        source=values.pop("source", IMPORT_SOURCE),
+        source=values.pop("source", None),
         notes_summary="\n".join(notes + extras) or None,
         **values,
     )
@@ -549,16 +549,18 @@ def commit_import(
 
         try:
             payload = ConnectionCreate(
-                **row.model_dump(exclude={"row_number", "connected_at", "source"}),
-                source=row.source or IMPORT_SOURCE,
+                **row.model_dump(exclude={"row_number", "connected_at"}),
+                connected_on=row.connected_at,
             )
             connection = create_connection(
                 db,
                 user_id,
                 payload,
                 added_at=_history_time(row.connected_at or default_date, now),
-                # Only a real date counts as contact; the default date is a guess.
+                # Only a real date counts as contact or as the connection date;
+                # the default date is a guess, so those are left to fill in.
                 last_contacted_at=_history_time(row.connected_at, now) if row.connected_at else None,
+                fill_connected_on=False,
             )
         except ValidationError as exc:
             message = "; ".join(e["msg"] for e in exc.errors())

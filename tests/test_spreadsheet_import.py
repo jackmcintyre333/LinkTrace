@@ -80,8 +80,8 @@ def test_parse_date(value, expected):
         ("Reached Out To", (ConnectionStatus.PENDING, None, True)),
         ("Not Connected", (ConnectionStatus.NOT_CONNECTED, None, True)),
         ("not_connected", (ConnectionStatus.NOT_CONNECTED, None, True)),
-        ("Family", (ConnectionStatus.CONNECTED, "family", True)),
-        ("Maybe", (ConnectionStatus.NOT_CONNECTED, None, False)),
+        ("Family", (ConnectionStatus.CONNECTED, "Family", True)),
+        ("Maybe", (ConnectionStatus.UNKNOWN, None, False)),
     ],
 )
 def test_parse_status(value, expected):
@@ -127,7 +127,7 @@ def test_preview_guesses_mapping_and_cleans_rows(client, auth_headers):
     assert (ada["first_name"], ada["last_name"]) == ("Ada", "Lovelace")
     assert ada["linkedin_url"] == "https://www.linkedin.com/in/ada-lovelace-123"
     assert ada["status"] == "connected"
-    assert ada["source"] == "spreadsheet_import"
+    assert ada["source"] is None  # "How you met" is left for the user
     assert ada["connected_at"] == "2026-06-17"
     assert ada["notes_summary"] == (
         "Met at a meetup, very helpful\nNotes: https://docs.example.com/ada-notes"
@@ -136,7 +136,7 @@ def test_preview_guesses_mapping_and_cleans_rows(client, auth_headers):
 
     uncle = rows[4]
     assert uncle["first_name"] == "Uncle Bob" and uncle["last_name"] is None
-    assert uncle["status"] == "connected" and uncle["source"] == "family"
+    assert uncle["status"] == "connected" and uncle["source"] == "Family"
     assert [i["field"] for i in uncle["issues"]] == ["first_name"]
 
     grace = rows[5]
@@ -150,13 +150,14 @@ def test_preview_guesses_mapping_and_cleans_rows(client, auth_headers):
     assert alan["linkedin_url"] == "https://www.linkedin.com/in/ACoAAExampleInternalId"
     assert [i["level"] for i in alan["issues"]] == ["warning"]
 
-    assert rows[7]["status"] == "not_connected"
+    assert rows[7]["status"] == "unknown"
     assert {i["field"] for i in rows[7]["issues"]} == {"first_name", "status"}
 
     assert rows[8]["duplicate_of"] == "Same person as row 3 of this sheet."
     assert any(i["level"] == "error" for i in rows[9]["issues"])
 
     linus = rows[10]
+    assert linus["status"] == "unknown"  # blank in the sheet
     assert {(i["field"], i["level"]) for i in linus["issues"]} == {
         ("email", "error"),
         ("connected_at", "warning"),
@@ -195,6 +196,8 @@ def test_commit_creates_rows_with_dates(client, auth_headers):
     # A real date from the sheet counts as contact and starts the follow-up.
     ada = connections["Ada"]
     sheet_date = datetime(2026, 6, 17, 12, tzinfo=UTC)
+    assert ada["connected_on"] == "2026-06-17"
+    assert "connected_on" not in ada["missing_fields"]
     assert _when(ada["last_contacted_at"]) == sheet_date
     assert _when(ada["next_followup_at"]) == sheet_date + followup
     history = client.get(f"/connections/{ada['id']}/interactions", headers=auth_headers).json()
@@ -206,7 +209,9 @@ def test_commit_creates_rows_with_dates(client, auth_headers):
     uncle = connections["Uncle Bob"]
     default_at = datetime(2025, 9, 1, 12, tzinfo=UTC)
     assert uncle["last_contacted_at"] is None
-    assert uncle["source"] == "family"
+    assert uncle["connected_on"] is None  # the default date is a guess
+    assert "connected_on" in uncle["missing_fields"]
+    assert uncle["source"] == "Family"
     assert _when(uncle["next_followup_at"]) == default_at + followup
     history = client.get(f"/connections/{uncle['id']}/interactions", headers=auth_headers).json()
     assert _when(history[0]["interaction_date"]) == default_at

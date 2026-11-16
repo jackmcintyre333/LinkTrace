@@ -48,11 +48,14 @@ def create_connection(
     payload: ConnectionCreate,
     added_at: datetime | None = None,
     last_contacted_at: datetime | None = None,
+    fill_connected_on: bool = True,
 ) -> Connection:
     """Create a connection and its first history row.
 
     ``added_at`` backdates that history row and the follow-up it schedules
-    (used by spreadsheet import); it defaults to now.
+    (used by spreadsheet import); it defaults to now. A connected person with
+    no ``connected_on`` gets today's date, unless ``fill_connected_on`` is off
+    (import only trusts real dates from the sheet).
     """
     connection = Connection(
         user_id=user_id,
@@ -67,9 +70,14 @@ def create_connection(
         source=payload.source,
         notes_summary=payload.notes_summary,
         last_contacted_at=last_contacted_at,
+        connected_on=payload.connected_on,
+        linkedin_not_applicable=payload.linkedin_not_applicable,
+        company_not_applicable=payload.company_not_applicable,
     )
     if payload.status == ConnectionStatus.CONNECTED:
         connection.next_followup_at = default_followup_date(added_at)
+        if fill_connected_on and connection.connected_on is None:
+            connection.connected_on = (added_at or datetime.now(UTC)).date()
     db.add(connection)
     db.flush()  # assigns connection.id for the history row
     # First history entry: when this person entered the network, and as what.
@@ -93,6 +101,9 @@ def update_connection(
         data["linkedin_url"] = _normalize_url(data["linkedin_url"])
     if "status" in data and data["status"] is not None:
         data["status"] = data["status"].value
+    for flag in ("linkedin_not_applicable", "company_not_applicable"):
+        if data.get(flag, False) is None:
+            del data[flag]
 
     for key, value in data.items():
         setattr(connection, key, value)
@@ -104,6 +115,12 @@ def update_connection(
         and connection.next_followup_at is None
     ):
         connection.next_followup_at = default_followup_date()
+    if (
+        new_status == ConnectionStatus.CONNECTED.value
+        and previous_status != ConnectionStatus.CONNECTED.value
+        and connection.connected_on is None
+    ):
+        connection.connected_on = datetime.now(UTC).date()
 
     if new_status != previous_status:
         record_status_change(db, connection, previous_status, new_status)

@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import CurrentUserId, DbSession
+from app.models.enums import ConnectionStatus
 from app.schemas.connection import (
     ConnectionCreate,
     ConnectionResponse,
@@ -51,12 +52,19 @@ def _conflict(exc: IntegrityError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
 
+UNKNOWN_STATUS_DETAIL = (
+    "'unknown' is only set by spreadsheet import. Choose connected, pending, or not connected."
+)
+
+
 @router.post("", response_model=ConnectionResponse, status_code=status.HTTP_201_CREATED)
 def create_connection(
     payload: ConnectionCreate,
     db: DbSession,
     user_id: CurrentUserId,
 ) -> ConnectionResponse:
+    if payload.status == ConnectionStatus.UNKNOWN:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=UNKNOWN_STATUS_DETAIL)
     try:
         connection = connection_service.create_connection(db, user_id, payload)
     except IntegrityError as exc:
@@ -93,6 +101,10 @@ def update_connection(
     connection = connection_service.get_connection(db, user_id, connection_id)
     if connection is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found")
+    # Re-sending "unknown" for a connection that already is unknown is fine;
+    # moving a known status back to unknown isn't.
+    if payload.status == ConnectionStatus.UNKNOWN and connection.status != ConnectionStatus.UNKNOWN.value:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=UNKNOWN_STATUS_DETAIL)
     try:
         updated = connection_service.update_connection(db, connection, payload)
     except IntegrityError as exc:

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
+import { todayIso } from "../lib/utils";
 import type {
   ConnectionStatus,
   ImportField,
@@ -67,12 +68,24 @@ interface EditableRow extends ImportPreviewRow {
   include: boolean;
 }
 
-const inputClass = "w-full min-w-32 rounded border border-slate-200 px-2 py-1 text-sm";
+const inputBase = "w-full min-w-32 rounded border px-2 py-1 text-sm";
 
-function todayIso(): string {
-  const now = new Date();
-  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 10);
+// Empty cells the app will ask about after import, highlighted in amber.
+// Same rules as the API's missing_fields; nothing here blocks importing.
+type NudgedField = "status" | "connected_at" | "notes_summary" | "linkedin_url" | "company";
+
+function rowMissing(row: ImportRow): Set<NudgedField> {
+  const missing = new Set<NudgedField>();
+  if (row.status === "unknown") missing.add("status");
+  if (row.status === "connected" && !row.connected_at) missing.add("connected_at");
+  if (!row.notes_summary?.trim()) missing.add("notes_summary");
+  if (!row.linkedin_url?.trim()) missing.add("linkedin_url");
+  if (!row.company?.trim()) missing.add("company");
+  return missing;
+}
+
+function cellClass(missing: boolean): string {
+  return `${inputBase} ${missing ? "border-amber-300 bg-amber-50" : "border-slate-200"}`;
 }
 
 function hasError(row: ImportPreviewRow): boolean {
@@ -142,6 +155,7 @@ export function ImportConnectionsPage() {
   }
 
   const selectedCount = rows.filter((r) => r.include).length;
+  const incompleteCount = rows.filter((r) => r.include && rowMissing(r).size > 0).length;
 
   return (
     <div className="space-y-6">
@@ -253,6 +267,14 @@ export function ImportConnectionsPage() {
                   Fix anything that looks wrong and untick rows you don't want. Rows with errors
                   or duplicates start unticked.
                 </p>
+                {incompleteCount > 0 && (
+                  <p className="mt-1 text-sm text-amber-800">
+                    <span className="mr-1 inline-block h-3 w-3 rounded-sm border border-amber-300 bg-amber-50 align-middle" />
+                    {incompleteCount} of the rows you're importing {incompleteCount === 1 ? "is" : "are"}{" "}
+                    missing status, date connected, notes, LinkedIn or company. Fill them in here, or
+                    import now and finish them later.
+                  </p>
+                )}
               </div>
               <label className="text-sm text-slate-600">
                 Date for rows without one
@@ -337,6 +359,7 @@ function PreviewRow({
   onChange: (changes: Partial<EditableRow>) => void;
 }) {
   const tint = hasError(row) ? "bg-red-50" : row.duplicate_of ? "bg-slate-50 text-slate-400" : "";
+  const missing = rowMissing(row);
   const notes = [
     ...(row.duplicate_of ? [{ level: "duplicate", message: `Duplicate: ${row.duplicate_of}` }] : []),
     ...row.issues,
@@ -359,7 +382,7 @@ function PreviewRow({
             <input
               value={row[c.key] ?? ""}
               onChange={(e) => onChange({ [c.key]: e.target.value || null })}
-              className={inputClass}
+              className={cellClass(missing.has(c.key as NudgedField))}
             />
           </td>
         ))}
@@ -367,8 +390,9 @@ function PreviewRow({
           <select
             value={row.status}
             onChange={(e) => onChange({ status: e.target.value as ConnectionStatus })}
-            className={inputClass}
+            className={cellClass(missing.has("status"))}
           >
+            <option value="unknown">Unknown (fill in later)</option>
             <option value="not_connected">Not connected</option>
             <option value="pending">Pending</option>
             <option value="connected">Connected</option>
@@ -381,7 +405,7 @@ function PreviewRow({
             value={row.connected_at ?? ""}
             title={row.connected_at ? undefined : `Uses default date (${defaultDate})`}
             onChange={(e) => onChange({ connected_at: e.target.value || null })}
-            className={`${inputClass} ${row.connected_at ? "" : "text-slate-400"}`}
+            className={`${cellClass(missing.has("connected_at"))} ${row.connected_at ? "" : "text-slate-400"}`}
           />
         </td>
         <td className="px-2 py-2">
@@ -389,7 +413,7 @@ function PreviewRow({
             value={row.notes_summary ?? ""}
             rows={2}
             onChange={(e) => onChange({ notes_summary: e.target.value || null })}
-            className={`${inputClass} min-w-64`}
+            className={`${cellClass(missing.has("notes_summary"))} min-w-64`}
           />
         </td>
       </tr>
@@ -439,10 +463,18 @@ function ImportResults({ result, onAgain }: { result: ImportResult; onAgain: () 
           ))}
         </ul>
       )}
-      <div className="flex gap-3">
+      <div className="flex flex-wrap gap-3">
+        {result.created > 0 && (
+          <Link
+            to="/connections/review"
+            className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+          >
+            Fill in missing info now
+          </Link>
+        )}
         <Link
           to="/connections"
-          className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+          className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
         >
           View connections
         </Link>

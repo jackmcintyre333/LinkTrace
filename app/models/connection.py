@@ -1,8 +1,10 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -11,6 +13,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy import false as sa_false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid as GenericUuid
 
@@ -54,6 +57,16 @@ class Connection(Base, TimestampMixin):
     last_contacted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     next_followup_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     notes_summary: Mapped[str | None] = mapped_column(Text)
+    # When the user connected with this person. Editable, unlike the
+    # status_change history, and empty when unknown so it can be asked for.
+    connected_on: Mapped[date | None] = mapped_column(Date)
+    # "Doesn't have one or Not Applicable": stops asking for a LinkedIn URL or company.
+    linkedin_not_applicable: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=sa_false(), nullable=False
+    )
+    company_not_applicable: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=sa_false(), nullable=False
+    )
 
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

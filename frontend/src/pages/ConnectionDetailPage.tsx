@@ -3,13 +3,16 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { ConnectionForm } from "../components/ConnectionForm";
 import { InteractionForm } from "../components/InteractionForm";
+import { MissingInfoForm } from "../components/MissingInfoForm";
 import { StatusBadge } from "../components/StatusBadge";
 import {
   connectionName,
   formatDate,
   formatDateTime,
+  formatDay,
+  missingSummary,
 } from "../lib/utils";
-import type { Connection, Interaction } from "../types";
+import type { Connection, ConnectionUpdate, Interaction } from "../types";
 
 export function ConnectionDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -68,6 +71,15 @@ export function ConnectionDetailPage() {
 
   if (!connection) return null;
 
+  const missing = connection.missing_fields;
+  const saveFlag = async (changes: ConnectionUpdate) => {
+    try {
+      setConnection(await api.updateConnection(connection.id, changes));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Save failed");
+    }
+  };
+
   return (
     <div className="space-y-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -117,6 +129,25 @@ export function ConnectionDetailPage() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
+          {!editing && missing.length > 0 && (
+            <section className="rounded-xl border border-amber-300 bg-amber-50 p-6">
+              <h2 className="text-base font-semibold text-amber-900">Missing info</h2>
+              <p className="mt-1 text-sm text-amber-800">
+                Add {missingSummary(missing)} so you remember who this is and when to follow up.
+                Fill in what you know; the rest can wait.
+              </p>
+              <div className="mt-4">
+                <MissingInfoForm
+                  key={connection.updated_at}
+                  connection={connection}
+                  submitLabel="Save"
+                  // Reload history too: choosing a status records a change.
+                  onSaved={() => void load()}
+                />
+              </div>
+            </section>
+          )}
+
           {editing ? (
             <div className="rounded-xl border border-slate-200 bg-white p-6">
               <ConnectionForm
@@ -138,6 +169,7 @@ export function ConnectionDetailPage() {
                   <Detail label="Phone" value={connection.phone_number} />
                   <Detail
                     label="LinkedIn"
+                    missing={missing.includes("linkedin_url")}
                     value={
                       connection.linkedin_url ? (
                         <a
@@ -148,7 +180,19 @@ export function ConnectionDetailPage() {
                         >
                           View profile
                         </a>
+                      ) : connection.linkedin_not_applicable ? (
+                        <NotApplicable onUndo={() => void saveFlag({ linkedin_not_applicable: false })} />
                       ) : null
+                    }
+                  />
+                  <Detail
+                    label="Company"
+                    missing={missing.includes("company")}
+                    value={
+                      connection.company ||
+                      (connection.company_not_applicable ? (
+                        <NotApplicable onUndo={() => void saveFlag({ company_not_applicable: false })} />
+                      ) : null)
                     }
                   />
                   <Detail label="How you met" value={connection.source} />
@@ -225,6 +269,18 @@ export function ConnectionDetailPage() {
             <h2 className="text-base font-semibold text-slate-900">Follow-up</h2>
             <dl className="mt-4 space-y-3 text-sm">
               <div>
+                <dt className="text-slate-500">When you connected</dt>
+                <dd
+                  className={
+                    missing.includes("connected_on")
+                      ? "font-medium text-amber-700"
+                      : "font-medium text-slate-900"
+                  }
+                >
+                  {missing.includes("connected_on") ? "Missing" : formatDay(connection.connected_on)}
+                </dd>
+              </div>
+              <div>
                 <dt className="text-slate-500">Last contacted</dt>
                 <dd className="font-medium text-slate-900">
                   {formatDate(connection.last_contacted_at)}
@@ -254,16 +310,29 @@ export function ConnectionDetailPage() {
 function Detail({
   label,
   value,
+  missing = false,
 }: {
   label: string;
   value: ReactNode;
+  missing?: boolean;
 }) {
   return (
     <div>
       <dt className="text-slate-500">{label}</dt>
-      <dd className="mt-0.5 font-medium text-slate-900">
-        {value || "—"}
+      <dd className={`mt-0.5 font-medium ${missing ? "text-amber-700" : "text-slate-900"}`}>
+        {value || (missing ? "Missing" : "—")}
       </dd>
     </div>
+  );
+}
+
+function NotApplicable({ onUndo }: { onUndo: () => void }) {
+  return (
+    <span className="font-normal text-slate-500">
+      Doesn't have one{" "}
+      <button type="button" onClick={onUndo} className="text-brand-600 hover:underline">
+        Undo
+      </button>
+    </span>
   );
 }

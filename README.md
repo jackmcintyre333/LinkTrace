@@ -66,7 +66,7 @@ Two partial indexes back the hot reads: `ix_connections_followup_due`
 (which follow-ups are due) and `ix_interactions_timeline` (one connection's
 history, newest first).
 
-When a connection’s status becomes **connected**, `next_followup_at` is set automatically to 180 days out (configurable via `FOLLOWUP_DAYS`). Logging an interaction updates `last_contacted_at` and reschedules follow-up unless you pass a custom `followup_reminder_date`.
+When a connection’s status becomes **connected**, `next_followup_at` is set automatically to 180 days out (configurable via `FOLLOWUP_DAYS`), and an empty `connected_on` is filled in (today, or the interaction's date when logging one connects them). Logging an interaction updates `last_contacted_at` and reschedules follow-up unless you pass a custom `followup_reminder_date`.
 
 ## Run locally
 
@@ -362,6 +362,7 @@ For the full stack in Docker (production build + nginx), use `docker compose up 
 | List & search connections | `/connections` |
 | Add connection + LinkedIn auto-fill | `/connections/new` |
 | Import connections from a .csv / .xlsx sheet | `/connections/import` (**Import** button on Connections) |
+| Fill in missing info, one connection at a time | `/connections/review` (dashboard card, **Needs info** filter, after an import) |
 | Edit profile, status, notes | `/connections/{id}` |
 | Log outreach & schedule follow-up | Connection detail sidebar |
 | 6-month reminder scheduling | Automatic when status → connected or interaction logged |
@@ -527,10 +528,10 @@ Rules only, no LLM, so the same sheet always reads the same way.
 | Name | Split into first / last on the first space. Credentials after a comma are dropped (`Nick Smith, SHRM-CP`), and `Smith, Nick` is read last-name-first. Relationship names (`Uncle Paul`, `Sam's Dad`, `Kelly - Family`) are kept whole and flagged. |
 | Email / phone | Sorted by what the value looks like, so a phone number in the email column is saved as the phone. Invalid emails are errors. |
 | LinkedIn URL | Normalised to `https://www.linkedin.com/in/<slug>`, with tracking query strings removed. Internal `ACoA…` profile-ID URLs are kept but flagged. |
-| Status | `Connected` → connected, `Reached Out To` / `Pending` → pending, `Not Connected` / blank → not connected. `Family` → connected with `source=family`. Anything else → not connected, flagged. |
+| Status | `Connected` → connected, `Reached Out To` / `Pending` → pending, `Not Connected` → not connected. `Family` → connected, with "How you met" set to `Family`. Blank → `unknown`; anything else → `unknown`, flagged. |
 | Date connected | Accepts `6/17/2026`, `June 18th, 2026`, `2026-06-17` and Excel dates. US month/day order. |
 | Notes | The first notes-like column (e.g. "Comments") goes in as written. Other notes columns and unrecognised columns follow as `Header: value` lines. |
-| Source | `spreadsheet_import`, or `family` for Family rows. |
+| How you met (`source`) | Left empty for you to fill in, except `Family` rows. |
 
 A row needs a name, email, or LinkedIn URL, the same rule the database enforces.
 
@@ -539,12 +540,13 @@ A row needs a name, email, or LinkedIn URL, the same rule the database enforces.
 A sheet can't say when each row was added (CSV has no metadata, and `.xlsx`
 only has dates for the whole file), so each row's date comes from:
 
-- **The sheet's date column, or a date you type into the row.** This dates the
-  "added to network" history entry, sets `last_contacted_at`, and starts the
-  follow-up timer for connected rows.
+- **The sheet's date column, or a date you type into the row.** This sets
+  `connected_on` and `last_contacted_at`, dates the "added to network" history
+  entry, and starts the follow-up timer for connected rows.
 - **Otherwise, the import's default date** (today unless you change it). This
-  dates the history entry and the follow-up, but doesn't set
-  `last_contacted_at`, because it's a guess and not a real contact.
+  dates the history entry and the follow-up, but doesn't set `connected_on`
+  or `last_contacted_at`, because it's a guess. Those rows are flagged as
+  missing "when you connected" (see [Missing info](#missing-info)).
 
 `created_at` is always the real import time. An old default date can put
 follow-ups in the past, and the reminder worker will email those on its next
@@ -580,6 +582,48 @@ curl -X POST http://localhost:8000/connections/import \
   -H "Content-Type: application/json" \
   -d '{"rows": [ ...rows from preview... ], "default_date": "2026-01-01"}'
 ```
+
+## Missing info
+
+Imported sheets (and quick manual adds) often leave out the details that make a
+connection useful later. LinkTrace never blocks saving, but it flags what's
+missing and makes it quick to fill in.
+
+| Field | Flagged when | "Doesn't have one or Not Applicable"? |
+|-------|--------------|---------------------------|
+| Status | `unknown` (only set by import, for blank or unrecognised statuses) | No |
+| When you connected (`connected_on`) | Empty and status is connected | No |
+| Notes (`notes_summary`) | Empty or whitespace | No |
+| LinkedIn | Empty, unless `linkedin_not_applicable` | Yes |
+| Company | Empty, unless `company_not_applicable` | Yes |
+
+Phone, email and job title are optional and never flagged. The API computes
+this once, as `missing_fields` on every connection response
+(`ConnectionResponse.missing_fields` in `app/schemas/connection.py`), and the
+UI reads it everywhere:
+
+- **Dashboard:** "N connections are missing info" card, plus an **Unknown**
+  stat when any exist.
+- **Connections list:** a **Needs info** badge naming the missing fields, and a
+  **Needs info** filter (`/connections?filter=needs-info`).
+- **Connection page:** missing fields shown in amber, with an inline form to
+  fill them in. "Doesn't have one" can be undone from the Contact section.
+- **Walkthrough (`/connections/review`):** one connection at a time, showing
+  only its missing fields. **Save & next** or **Skip** (back of the line for
+  this visit). Connected people first, then pending, unknown, not connected;
+  most-missing first within each.
+- **Import step 2:** empty cells for these fields are highlighted, with a count.
+
+`unknown` can't be chosen when creating or editing a connection (422); it only
+goes away when the user picks a real status. It's treated like not connected
+for follow-ups.
+
+Migration `005` backfilled `connected_on` from status history for connections
+created in the app, and from the sheet date for imported rows that had one.
+Imported rows without a date were left empty (their history date was the
+guessed default), and `source = 'spreadsheet_import'` was cleared. Rows
+imported with a blank status before `005` were stored as `not_connected` and
+can't be told apart, so they don't become `unknown`.
 
 ## LinkedIn enrichment
 

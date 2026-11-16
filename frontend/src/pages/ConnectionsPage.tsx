@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { StatusBadge } from "../components/StatusBadge";
-import { connectionName, formatDate } from "../lib/utils";
+import { connectionName, formatDate, missingSummary } from "../lib/utils";
 import type { Connection, ConnectionStatus } from "../types";
 
 export function ConnectionsPage() {
@@ -11,6 +11,10 @@ export function ConnectionsPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<ConnectionStatus | "all">("all");
+  // In the URL so the dashboard can link straight to it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const needsInfo = searchParams.get("filter") === "needs-info";
+  const needsInfoCount = connections.filter((c) => c.missing_fields.length > 0).length;
 
   useEffect(() => {
     void (async () => {
@@ -28,6 +32,7 @@ export function ConnectionsPage() {
     const q = search.toLowerCase().trim();
     return connections.filter((c) => {
       if (statusFilter !== "all" && c.status !== statusFilter) return false;
+      if (needsInfo && c.missing_fields.length === 0) return false;
       if (!q) return true;
       const haystack = [
         c.first_name,
@@ -42,7 +47,7 @@ export function ConnectionsPage() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [connections, search, statusFilter]);
+  }, [connections, search, statusFilter, needsInfo]);
 
   if (loading) {
     return <p className="text-slate-500">Loading connections…</p>;
@@ -92,8 +97,32 @@ export function ConnectionsPage() {
           <option value="connected">Connected</option>
           <option value="pending">Pending</option>
           <option value="not_connected">Not connected</option>
+          <option value="unknown">Unknown</option>
         </select>
+        <button
+          type="button"
+          aria-pressed={needsInfo}
+          onClick={() => setSearchParams(needsInfo ? {} : { filter: "needs-info" })}
+          className={`rounded-lg border px-3 py-2 text-sm font-medium ${
+            needsInfo
+              ? "border-amber-400 bg-amber-100 text-amber-900"
+              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          Needs info ({needsInfoCount})
+        </button>
       </div>
+
+      {needsInfo && needsInfoCount > 0 && (
+        <div className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+          <span>
+            {needsInfoCount} connection{needsInfoCount === 1 ? " is" : "s are"} missing info.
+          </span>
+          <Link to="/connections/review" className="font-medium text-amber-900 underline">
+            Fill it in one at a time →
+          </Link>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-700">
@@ -131,6 +160,14 @@ export function ConnectionsPage() {
                     </Link>
                     {c.email && (
                       <p className="text-xs text-slate-400">{c.email}</p>
+                    )}
+                    {c.missing_fields.length > 0 && (
+                      <span
+                        className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
+                        title={`Missing: ${missingSummary(c.missing_fields)}`}
+                      >
+                        Needs info: {missingSummary(c.missing_fields)}
+                      </span>
                     )}
                   </td>
                   <td className="hidden px-5 py-3 text-slate-600 md:table-cell">

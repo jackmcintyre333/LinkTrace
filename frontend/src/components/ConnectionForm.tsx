@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { todayIso } from "../lib/utils";
 import type { ConnectionCreate, ConnectionStatus } from "../types";
 
 interface ConnectionFormProps {
@@ -123,14 +124,24 @@ export function ConnectionForm({
           <label className="block text-sm font-medium text-slate-700">Status</label>
           <select
             value={form.status ?? "not_connected"}
-            onChange={(e) =>
+            onChange={(e) => {
+              const status = e.target.value as ConnectionStatus;
               setForm((prev) => ({
                 ...prev,
-                status: e.target.value as ConnectionStatus,
-              }))
-            }
+                status,
+                // Most people add someone the day they connect; editable below.
+                connected_on:
+                  status === "connected" && !prev.connected_on ? todayIso() : prev.connected_on,
+              }));
+            }}
             className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200"
           >
+            {/* Only imported connections can be unknown, and can't go back to it. */}
+            {form.status === "unknown" && (
+              <option value="unknown" disabled>
+                Unknown — choose one
+              </option>
+            )}
             {STATUS_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
@@ -143,6 +154,14 @@ export function ConnectionForm({
             </p>
           )}
         </div>
+        {form.status === "connected" && (
+          <Field
+            label="When you connected"
+            type="date"
+            value={form.connected_on ?? ""}
+            onChange={(v) => update("connected_on", v)}
+          />
+        )}
       </div>
 
       <div>
