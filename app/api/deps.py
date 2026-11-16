@@ -8,16 +8,30 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.auth.jwt import decode_access_token
+from app.db.redis_client import OptionalRedis
 from app.db.session import get_db as _yield_db_session
 from app.models.user import User
 
 security = HTTPBearer()
 _session_factory: sessionmaker | None = None
+_redis = OptionalRedis(None)
 
 
 def configure_session_factory(session_factory: sessionmaker) -> None:
     global _session_factory
     _session_factory = session_factory
+
+
+def configure_redis(redis: OptionalRedis) -> None:
+    global _redis
+    _redis = redis
+
+
+def get_redis() -> OptionalRedis:
+    return _redis
+
+
+RedisDep = Annotated[OptionalRedis, Depends(get_redis)]
 
 
 def get_db() -> Generator[Session, None, None]:

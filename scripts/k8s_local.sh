@@ -57,7 +57,7 @@ apply() {
 }
 
 wait_ready() {
-  for name in statefulset/postgres deployment/api deployment/frontend; do
+  for name in statefulset/postgres deployment/redis deployment/api deployment/frontend; do
     kctl rollout status "$name" --timeout=180s
   done
   echo "LinkTrace is up: http://localhost:8080  (API docs: http://localhost:8080/api/docs)"

@@ -8,6 +8,7 @@ resources:
   - namespace.yaml
   - ../../base
   - postgres.yaml
+  - redis.yaml
 
 # Built locally and loaded with `k3d image import`, never pulled. A non-latest
 # tag keeps imagePullPolicy at IfNotPresent.
@@ -34,9 +35,13 @@ secretGenerator:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=postgres
       - POSTGRES_DB=linktrace
+  - name: redis-credentials
+    literals:
+      - REDIS_PASSWORD=redis-dev-password
   - name: api-secrets
     literals:
       - DATABASE_URL=postgresql+psycopg://postgres:postgres@postgres:5432/linktrace
+      - REDIS_URL=redis://:redis-dev-password@redis:6379/0
       - SECRET_KEY=local-dev-secret-change-in-production
       # Empty: the reminder worker logs emails instead of sending them.
       - RESEND_API_KEY=

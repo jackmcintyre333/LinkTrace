@@ -18,6 +18,32 @@ services:
       timeout: 5s
       retries: 10
 
+  # Cache and rate-limit counters. Everything in it is safe to lose, so it
+  # saves nothing to disk (--save "" --appendonly no): a restart starts empty.
+  # No host port: only the api reaches it. To look inside:
+  #   docker compose exec redis redis-cli -a redis-dev-password
+  redis:
+    image: redis:7
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:-redis-dev-password}
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 100mb
+      - --maxmemory-policy
+      - allkeys-lru
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD:-redis-dev-password}\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis-dev-password}
+
   # Browser-based Postgres client. Not part of the app: it exists so you can
   # look at the schema, click through foreign keys, and run ad-hoc SQL.
   # Started only with: docker compose --profile tools up -d adminer
@@ -48,9 +74,13 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-LinkTrace <onboarding@resend.dev>}
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:5173}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis-dev-password}@redis:6379/0
     depends_on:
       db:
         condition: service_healthy
+      # Started, not healthy: the api runs without Redis if it has to.
+      redis:
+        condition: service_started
 
   # Sends follow-up reminder emails. All state lives in Postgres, so it can be
   # stopped or restarted at any time; the next pass catches up on anything

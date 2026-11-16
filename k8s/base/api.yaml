@@ -1,5 +1,5 @@
 # FastAPI backend. Expects a Secret named api-secrets (DATABASE_URL,
-# SECRET_KEY) to be provided by the overlay.
+# SECRET_KEY, optional REDIS_URL) to be provided by the overlay.
 #
 # docker/entrypoint.sh waits for the database and runs `alembic upgrade head`
 # before starting uvicorn, so the startup probe allows for that. With more than

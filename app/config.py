@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     email_confirm_token_hours: int = 48
     reminder_worker_interval_seconds: int = 900
     reminder_max_attempts: int = 5
+    # Optional. Without it, rate limiting and the enrichment cache are off.
+    redis_url: str | None = None
 
 
 settings = Settings()

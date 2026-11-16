@@ -11,7 +11,7 @@ def test_healthcheck(tmp_path):
     with TestClient(create_app(f"sqlite:///{db_path}")) as client:
         response = client.get("/health")
         assert response.status_code == 200
-        assert response.json() == {"status": "ok"}
+        assert response.json() == {"status": "ok", "redis": "disabled"}
 
 
 def test_register_and_login(client):
