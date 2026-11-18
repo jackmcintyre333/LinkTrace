@@ -1,9 +1,10 @@
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 
-from app.api.deps import CurrentUserId, DbSession
+from app.api.deps import CurrentUserId, DbSession, RedisDep
+from app.api.rate_limit import limit_enrich
 from app.models.enums import ConnectionStatus
 from app.schemas.connection import (
     ConnectionCreate,
@@ -20,12 +21,13 @@ from app.services.linkedin_enrichment import enrich_from_linkedin
 router = APIRouter(prefix="/connections", tags=["connections"])
 
 
-@router.post("/enrich", response_model=LinkedInEnrichResponse)
+@router.post("/enrich", response_model=LinkedInEnrichResponse, dependencies=[Depends(limit_enrich)])
 async def enrich_linkedin(
     payload: LinkedInEnrichRequest,
     _: CurrentUserId,
+    redis: RedisDep,
 ) -> LinkedInEnrichResponse:
-    return await enrich_from_linkedin(str(payload.linkedin_url))
+    return await enrich_from_linkedin(str(payload.linkedin_url), redis)
 
 
 DUPLICATE_LINKEDIN_DETAIL = (

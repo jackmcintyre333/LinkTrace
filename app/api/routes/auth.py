@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import CurrentUser, DbSession
+from app.api.rate_limit import limit_login
 from app.auth.jwt import create_access_token
 from app.schemas.auth import TokenResponse, UserLogin, UserRegister, UserResponse
 from app.services import user as user_service
@@ -21,7 +22,7 @@ def register(payload: UserRegister, db: DbSession) -> UserResponse:
     return UserResponse.model_validate(user)
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse, dependencies=[Depends(limit_login)])
 def login(payload: UserLogin, db: DbSession) -> TokenResponse:
     user = user_service.authenticate_user(db, payload.email, payload.password)
     if user is None:
