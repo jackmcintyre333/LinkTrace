@@ -1,24 +1,28 @@
 import type { ConnectionStatus } from "../types";
 
-const STATUS_LABELS: Record<ConnectionStatus, string> = {
+export const STATUS_LABELS: Record<ConnectionStatus, string> = {
   not_connected: "Not connected",
   connected: "Connected",
   pending: "Pending",
   unknown: "Unknown",
 };
 
-const STATUS_STYLES: Record<ConnectionStatus, string> = {
-  not_connected: "bg-slate-100 text-slate-700 ring-slate-200",
-  connected: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  pending: "bg-amber-50 text-amber-700 ring-amber-200",
-  unknown: "bg-slate-50 text-slate-500 ring-slate-300",
+// Shape as well as color, so status never relies on color alone.
+const DOT_STYLES: Record<ConnectionStatus, string> = {
+  connected: "bg-accent",
+  pending: "bg-pending ring-2 ring-pending/25",
+  not_connected: "border-[1.5px] border-ink-3",
+  unknown: "border-[1.5px] border-dashed border-ink-3",
 };
+
+export function StatusDot({ status }: { status: ConnectionStatus }) {
+  return <span aria-hidden="true" className={`inline-block size-2 shrink-0 rounded-full ${DOT_STYLES[status]}`} />;
+}
 
 export function StatusBadge({ status }: { status: ConnectionStatus }) {
   return (
-    <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${STATUS_STYLES[status]}`}
-    >
+    <span className="inline-flex items-center gap-1.5 text-[13px] font-medium whitespace-nowrap text-ink-2">
+      <StatusDot status={status} />
       {STATUS_LABELS[status]}
     </span>
   );

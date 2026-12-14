@@ -1,6 +1,7 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
 import { Layout } from "./components/Layout";
+import { LandingPage } from "./pages/LandingPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -14,17 +15,19 @@ import { EmailLinkPage } from "./pages/EmailLinkPage";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
+  const { pathname } = useLocation();
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-slate-500">
-        Loading…
+      <div role="status" aria-label="Loading" className="flex min-h-dvh items-center justify-center">
+        <span className="size-2 animate-ping rounded-full bg-accent" />
       </div>
     );
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    // The front page is the marketing page when signed out, Today when signed in.
+    return pathname === "/" ? <LandingPage /> : <Navigate to="/login" replace />;
   }
 
   return <>{children}</>;
@@ -35,8 +38,8 @@ function PublicOnlyRoute({ children }: { children: React.ReactNode }) {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-slate-500">
-        Loading…
+      <div role="status" aria-label="Loading" className="flex min-h-dvh items-center justify-center">
+        <span className="size-2 animate-ping rounded-full bg-accent" />
       </div>
     );
   }

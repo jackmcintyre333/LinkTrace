@@ -1,19 +1,204 @@
 @import "tailwindcss";
 
+/*
+ * LinkTrace: a correspondence ledger.
+ * Warm paper, ink text, one green accent. Amber "highlighter" marks missing
+ * info; vermilion marks follow-ups that are due. Every color is a token so
+ * dark mode only has to redefine the values below.
+ */
 @theme {
-  --color-brand-50: #eef7ff;
-  --color-brand-100: #d9ecff;
-  --color-brand-200: #bcdeff;
-  --color-brand-300: #8ec9ff;
-  --color-brand-400: #59a8ff;
-  --color-brand-500: #3384fc;
-  --color-brand-600: #1d65f1;
-  --color-brand-700: #1650de;
-  --color-brand-800: #1942b4;
-  --color-brand-900: #1a3b8e;
-  --color-brand-950: #152656;
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces", ui-serif, Georgia, serif;
+
+  --color-paper: #f5f2ea;
+  --color-surface: #fffdf8;
+  --color-sunken: #eeeae0;
+  --color-line: #e3ddcf;
+  --color-line-strong: #cbc3b1;
+
+  --color-ink: #1f1d18;
+  --color-ink-2: #5a5448;
+  --color-ink-3: #736c5c;
+
+  --color-accent: #2e5b4c;
+  --color-accent-hover: #234639;
+  --color-accent-soft: #e2ebe5;
+  --color-on-accent: #fffdf8;
+
+  --color-mark: #f4dc8a;
+  --color-mark-soft: #fbf2d2;
+  --color-mark-ink: #6b4d00;
+
+  --color-due: #b0421d;
+  --color-due-soft: #f7e4da;
+
+  --color-pending: #a87713;
+  --color-danger: #a8321e;
+  --color-danger-soft: #f7e0da;
+
+  --animate-rise: rise 280ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
 }
 
-body {
-  @apply bg-slate-50 text-slate-900 antialiased;
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-paper: #171612;
+    --color-surface: #201e19;
+    --color-sunken: #131210;
+    --color-line: #302d26;
+    --color-line-strong: #454036;
+
+    --color-ink: #ece7dc;
+    --color-ink-2: #b3ab9a;
+    --color-ink-3: #938b79;
+
+    --color-accent: #84b9a4;
+    --color-accent-hover: #9ccab7;
+    --color-accent-soft: #23342d;
+    --color-on-accent: #10140f;
+
+    --color-mark: #5a4914;
+    --color-mark-soft: #2b2512;
+    --color-mark-ink: #f1d98a;
+
+    --color-due: #ee906d;
+    --color-due-soft: #3a2219;
+
+    --color-pending: #e0b357;
+    --color-danger: #ef8d79;
+    --color-danger-soft: #3a1f1a;
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: light dark;
+  }
+
+  body {
+    @apply bg-paper font-sans text-ink antialiased;
+    font-size: 15px;
+    line-height: 1.55;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+
+  ::selection {
+    background: var(--color-mark);
+    color: var(--color-ink);
+  }
+
+  /* Native date and select controls follow the theme. */
+  input,
+  select,
+  textarea {
+    accent-color: var(--color-accent);
+  }
+}
+
+@layer components {
+  .font-display {
+    font-variation-settings: "SOFT" 50;
+    letter-spacing: -0.01em;
+  }
+
+  .eyebrow {
+    @apply text-xs font-medium tracking-[0.08em] text-ink-3 uppercase;
+  }
+
+  .card {
+    @apply rounded-2xl border border-line bg-surface;
+  }
+
+  /* Buttons */
+  .btn {
+    @apply inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] duration-150 select-none active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 disabled:active:translate-y-0;
+  }
+  .btn-primary {
+    @apply bg-accent text-on-accent hover:bg-accent-hover;
+  }
+  .btn-secondary {
+    @apply border border-line-strong bg-surface text-ink hover:border-ink-3 hover:bg-sunken;
+  }
+  .btn-ghost {
+    @apply text-ink-2 hover:bg-sunken hover:text-ink;
+  }
+  .btn-danger {
+    @apply text-danger hover:bg-danger-soft;
+  }
+  .btn-sm {
+    @apply min-h-8 rounded-lg px-3 text-[13px];
+  }
+
+  /* Form controls */
+  .label {
+    @apply block text-sm font-medium text-ink;
+  }
+  .hint {
+    @apply mt-1 text-[13px] text-ink-3;
+  }
+  .input {
+    @apply mt-1.5 block w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-[15px] text-ink transition-[border-color,box-shadow] duration-150 placeholder:text-ink-3/70 hover:border-ink-3 focus:border-accent focus:ring-3 focus:ring-accent/20 focus:outline-none disabled:cursor-not-allowed disabled:bg-sunken disabled:opacity-70;
+  }
+  .input-marked {
+    @apply border-mark bg-mark-soft/60;
+  }
+  .checkbox {
+    @apply size-4 shrink-0 cursor-pointer rounded border-line-strong;
+  }
+
+  /* Inline highlighter tag for missing info. */
+  .marked {
+    @apply rounded-[3px] bg-mark px-1.5 py-px text-mark-ink;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+
+  .link {
+    @apply font-medium text-accent underline decoration-accent/30 underline-offset-[3px] transition-colors hover:decoration-accent;
+  }
+
+  .kbd {
+    @apply inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-line-strong bg-paper px-1 font-sans text-[11px] font-medium text-ink-3;
+  }
+
+  /* Monogram avatar palette: muted tones that read as ink on paper. */
+  .avatar {
+    @apply inline-flex shrink-0 items-center justify-center rounded-full font-display font-medium select-none;
+  }
+  .avatar-0 { background: #e4ddd0; color: #5b4a32; }
+  .avatar-1 { background: #dbe5df; color: #2f5446; }
+  .avatar-2 { background: #dde2ea; color: #364a68; }
+  .avatar-3 { background: #ebdcdc; color: #6d3a3a; }
+  .avatar-4 { background: #f0e4c8; color: #6b5014; }
+  .avatar-5 { background: #e3dde9; color: #4d3d63; }
+
+  @media (prefers-color-scheme: dark) {
+    .avatar-0 { background: #3a3326; color: #e2d2b6; }
+    .avatar-1 { background: #24362f; color: #a9d2c1; }
+    .avatar-2 { background: #262f3e; color: #b3c3de; }
+    .avatar-3 { background: #3c2626; color: #e6b5b5; }
+    .avatar-4 { background: #3d321a; color: #ecd38f; }
+    .avatar-5 { background: #322a3d; color: #cdbbe4; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
