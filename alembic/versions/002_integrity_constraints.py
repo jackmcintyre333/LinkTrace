@@ -41,9 +41,7 @@ def _in_list(column: str, values: Sequence[str]) -> str:
 
 def upgrade() -> None:
     # --- connections ---------------------------------------------------
-    op.create_unique_constraint(
-        "uq_connections_id_user", "connections", ["id", "user_id"]
-    )
+    op.create_unique_constraint("uq_connections_id_user", "connections", ["id", "user_id"])
     op.create_check_constraint(
         "ck_connections_status",
         "connections",
@@ -52,8 +50,7 @@ def upgrade() -> None:
     op.create_check_constraint(
         "ck_connections_identifiable",
         "connections",
-        "first_name IS NOT NULL OR last_name IS NOT NULL "
-        "OR email IS NOT NULL OR linkedin_url IS NOT NULL",
+        "first_name IS NOT NULL OR last_name IS NOT NULL OR email IS NOT NULL OR linkedin_url IS NOT NULL",
     )
     op.create_index(
         "uq_connections_user_linkedin",
@@ -66,13 +63,9 @@ def upgrade() -> None:
         "ix_connections_followup_due",
         "connections",
         ["user_id", "next_followup_at"],
-        postgresql_where=sa.text(
-            "deleted_at IS NULL AND next_followup_at IS NOT NULL"
-        ),
+        postgresql_where=sa.text("deleted_at IS NULL AND next_followup_at IS NOT NULL"),
     )
-    op.create_index(
-        "ix_connections_user_active", "connections", ["user_id", "deleted_at"]
-    )
+    op.create_index("ix_connections_user_active", "connections", ["user_id", "deleted_at"])
 
     # --- interactions ---------------------------------------------------
     op.create_check_constraint(
@@ -102,9 +95,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index("ix_interactions_timeline", table_name="interactions")
-    op.drop_constraint(
-        "fk_interactions_connection_user", "interactions", type_="foreignkey"
-    )
+    op.drop_constraint("fk_interactions_connection_user", "interactions", type_="foreignkey")
     op.drop_constraint("ck_interactions_direction", "interactions", type_="check")
     op.drop_constraint("ck_interactions_type", "interactions", type_="check")
 

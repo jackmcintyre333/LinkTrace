@@ -10,6 +10,7 @@ from app.api.routes import auth, connections, imports, notifications, reminders
 from app.db.redis_client import OptionalRedis, redis_from_url
 from app.db.session import build_session_factory, create_engine_for_url, init_db
 
+
 ## Initialize the FAST API app
 def create_app(database_url: str | None = None, redis_client: Redis | None = None) -> FastAPI:
     engine = create_engine_for_url(database_url)

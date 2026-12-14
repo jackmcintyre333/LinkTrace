@@ -63,9 +63,7 @@ def test_not_applicable_silences_linkedin_and_company(client, auth_headers):
 
 def test_unset_flags_are_left_alone(client, auth_headers):
     connection = _create(client, auth_headers, first_name="Ada", linkedin_not_applicable=True)
-    updated = _update(
-        client, auth_headers, connection["id"], notes_summary="x", linkedin_not_applicable=None
-    ).json()
+    updated = _update(client, auth_headers, connection["id"], notes_summary="x", linkedin_not_applicable=None).json()
     assert updated["linkedin_not_applicable"] is True
 
 
@@ -82,9 +80,7 @@ def test_becoming_connected_fills_connected_on(client, auth_headers):
     assert updated["connected_on"] == today
 
     chosen = _create(client, auth_headers, first_name="Alan", status="pending")
-    updated = _update(
-        client, auth_headers, chosen["id"], status="connected", connected_on="2024-03-02"
-    ).json()
+    updated = _update(client, auth_headers, chosen["id"], status="connected", connected_on="2024-03-02").json()
     assert updated["connected_on"] == "2024-03-02"
 
 
@@ -105,9 +101,7 @@ def test_logging_an_interaction_fills_connected_on_with_its_date(client, auth_he
 
 
 def test_unknown_status_cannot_be_chosen(client, auth_headers):
-    response = client.post(
-        "/connections", headers=auth_headers, json={"first_name": "Ada", "status": "unknown"}
-    )
+    response = client.post("/connections", headers=auth_headers, json={"first_name": "Ada", "status": "unknown"})
     assert response.status_code == 422
 
     connection = _create(client, auth_headers, first_name="Grace")
@@ -135,9 +129,7 @@ def test_imported_unknown_status_is_missing_until_chosen(client, auth_headers):
 
 
 def test_import_only_trusts_real_dates(client, auth_headers):
-    dated = _import_one(
-        client, auth_headers, first_name="Ada", status="connected", connected_at="2026-06-17"
-    )
+    dated = _import_one(client, auth_headers, first_name="Ada", status="connected", connected_at="2026-06-17")
     assert dated["connected_on"] == "2026-06-17"
 
     undated = _import_one(client, auth_headers, first_name="Grace", status="connected")

@@ -129,9 +129,7 @@ def split_header(raw: list[list[str]]) -> tuple[list[str], list[list[str]], list
     if not data:
         raise ImportFileError("No rows found below the header row.")
     if len(data) > MAX_IMPORT_ROWS:
-        raise ImportFileError(
-            f"The sheet has {len(data)} rows; the limit is {MAX_IMPORT_ROWS:,} per import."
-        )
+        raise ImportFileError(f"The sheet has {len(data)} rows; the limit is {MAX_IMPORT_ROWS:,} per import.")
 
     width = max(len(headers), *(len(r) for r in data))
     headers += [""] * (width - len(headers))
@@ -218,13 +216,25 @@ _PHONE = re.compile(r"^\+?[\d\s().\-]+$")
 _STATUS_WORDS = {
     ConnectionStatus.CONNECTED: {"connected", "yes", "y", "true"},
     ConnectionStatus.PENDING: {
-        "pending", "reached out to", "reached out", "requested", "invited", "contacted", "messaged",
+        "pending",
+        "reached out to",
+        "reached out",
+        "requested",
+        "invited",
+        "contacted",
+        "messaged",
     },
     ConnectionStatus.NOT_CONNECTED: {"not connected", "no", "n", "false", "none"},
 }
 _DATE_FORMATS = (
-    "%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%m-%d-%Y",
-    "%B %d %Y", "%b %d %Y", "%d %B %Y", "%d %b %Y",
+    "%Y-%m-%d",
+    "%m/%d/%Y",
+    "%m/%d/%y",
+    "%m-%d-%Y",
+    "%B %d %Y",
+    "%b %d %Y",
+    "%d %B %Y",
+    "%d %b %Y",
 )
 
 
@@ -255,8 +265,7 @@ def split_name(value: str) -> tuple[str | None, str | None, bool]:
         before, after = (part.strip() for part in value.split(",", 1))
         after_words = after.replace(".", "").split()
         is_credential = all(
-            sum(c.isupper() for c in word) >= 2 or word.lower() in _NAME_SUFFIXES
-            for word in after_words
+            sum(c.isupper() for c in word) >= 2 or word.lower() in _NAME_SUFFIXES for word in after_words
         )
         value = before if is_credential else f"{after} {before}".strip()
     if _RELATIONSHIP.search(value):
@@ -292,9 +301,7 @@ def parse_date(value: str) -> date | None:
 def clean_linkedin_url(value: str) -> tuple[str, ImportIssue | None]:
     """Strip tracking query strings and force https://www.linkedin.com."""
     if not _looks_like_linkedin(value):
-        return value, ImportIssue(
-            level="warning", field="linkedin_url", message="Doesn't look like a LinkedIn URL."
-        )
+        return value, ImportIssue(level="warning", field="linkedin_url", message="Doesn't look like a LinkedIn URL.")
     if not re.match(r"^https?://", value, re.IGNORECASE):
         value = "https://" + value
     url = normalize_linkedin_url(value)
@@ -340,11 +347,13 @@ def build_row(
             values.setdefault("first_name", first)
             values.setdefault("last_name", last)
             if is_relationship:
-                issues.append(ImportIssue(
-                    level="warning",
-                    field="first_name",
-                    message=f"'{value}' doesn't look like a real name; edit it if you know it.",
-                ))
+                issues.append(
+                    ImportIssue(
+                        level="warning",
+                        field="first_name",
+                        message=f"'{value}' doesn't look like a real name; edit it if you know it.",
+                    )
+                )
         elif field in (ImportField.EMAIL, ImportField.PHONE_NUMBER):
             # Put the value where it belongs regardless of which column it was in.
             target = field.value
@@ -357,32 +366,38 @@ def build_row(
                 continue
             values[target] = value
             if target != field.value:
-                issues.append(ImportIssue(
-                    level="warning",
-                    field=target,
-                    message=f"Found in the '{header}' column; saved as {target.replace('_', ' ')}.",
-                ))
+                issues.append(
+                    ImportIssue(
+                        level="warning",
+                        field=target,
+                        message=f"Found in the '{header}' column; saved as {target.replace('_', ' ')}.",
+                    )
+                )
         elif field == ImportField.STATUS:
             status, source, recognised = parse_status(value)
             values["status"] = status
             if source:
                 values["source"] = source
             if not recognised:
-                issues.append(ImportIssue(
-                    level="warning",
-                    field="status",
-                    message=f"Unrecognised status '{value}'; set to unknown.",
-                ))
+                issues.append(
+                    ImportIssue(
+                        level="warning",
+                        field="status",
+                        message=f"Unrecognised status '{value}'; set to unknown.",
+                    )
+                )
         elif field == ImportField.CONNECTED_AT:
             parsed = parse_date(value)
             if parsed:
                 values["connected_at"] = parsed
             else:
-                issues.append(ImportIssue(
-                    level="warning",
-                    field="connected_at",
-                    message=f"Couldn't read the date '{value}'; the default date will be used.",
-                ))
+                issues.append(
+                    ImportIssue(
+                        level="warning",
+                        field="connected_at",
+                        message=f"Couldn't read the date '{value}'; the default date will be used.",
+                    )
+                )
         elif field == ImportField.NOTES:
             notes.append(value if i == primary_notes else labelled)
         elif field == ImportField.EXTRA:
@@ -413,16 +428,18 @@ def check_row(row: ImportRow) -> tuple[ImportRow, list[ImportIssue]]:
         if issue:
             issues.append(issue)
     if data["email"] and not _looks_like_email(data["email"]):
-        issues.append(ImportIssue(
-            level="error", field="email", message=f"'{data['email']}' isn't a valid email address."
-        ))
+        issues.append(
+            ImportIssue(level="error", field="email", message=f"'{data['email']}' isn't a valid email address.")
+        )
     for key, limit in _MAX_LENGTHS.items():
         if data[key] and len(data[key]) > limit:
-            issues.append(ImportIssue(
-                level="error",
-                field=key,
-                message=f"{key.replace('_', ' ').capitalize()} is longer than {limit} characters.",
-            ))
+            issues.append(
+                ImportIssue(
+                    level="error",
+                    field=key,
+                    message=f"{key.replace('_', ' ').capitalize()} is longer than {limit} characters.",
+                )
+            )
     if not any(data[k] for k in ("first_name", "last_name", "email", "linkedin_url")):
         issues.append(ImportIssue(level="error", message="Needs a name, email, or LinkedIn URL."))
     return ImportRow(**data), issues
@@ -459,9 +476,7 @@ def _match_keys(
 
 
 def _row_keys(row: ImportRow, include_name: bool) -> list[str]:
-    return _match_keys(
-        row.first_name, row.last_name, row.company, row.email, row.linkedin_url, include_name
-    )
+    return _match_keys(row.first_name, row.last_name, row.company, row.email, row.linkedin_url, include_name)
 
 
 def _existing_keys(db: Session, user_id: UUID) -> dict[str, str]:
@@ -511,9 +526,7 @@ def remap(
             if duplicate_of is None:
                 _remember(row, seen, f"Same person as row {number} of this sheet.")
         rows.append(ImportPreviewRow(**row.model_dump(), issues=issues, duplicate_of=duplicate_of))
-    return ImportPreviewResponse(
-        headers=headers, cells=cells, row_numbers=row_numbers, mapping=mapping, rows=rows
-    )
+    return ImportPreviewResponse(headers=headers, cells=cells, row_numbers=row_numbers, mapping=mapping, rows=rows)
 
 
 def _history_time(day: date, now: datetime) -> datetime:
@@ -536,15 +549,11 @@ def commit_import(
         row, issues = check_row(submitted)
         errors = [i.message for i in issues if i.level == "error"]
         if errors:
-            results.append(ImportRowResult(
-                row_number=row.row_number, outcome="failed", message=" ".join(errors)
-            ))
+            results.append(ImportRowResult(row_number=row.row_number, outcome="failed", message=" ".join(errors)))
             continue
         duplicate_of = _find_duplicate(row, seen)
         if duplicate_of:
-            results.append(ImportRowResult(
-                row_number=row.row_number, outcome="duplicate", message=duplicate_of
-            ))
+            results.append(ImportRowResult(row_number=row.row_number, outcome="duplicate", message=duplicate_of))
             continue
 
         try:
@@ -568,17 +577,17 @@ def commit_import(
             continue
         except IntegrityError:
             db.rollback()
-            results.append(ImportRowResult(
-                row_number=row.row_number,
-                outcome="failed",
-                message="Conflicts with an existing connection.",
-            ))
+            results.append(
+                ImportRowResult(
+                    row_number=row.row_number,
+                    outcome="failed",
+                    message="Conflicts with an existing connection.",
+                )
+            )
             continue
 
         _remember(row, seen, f"Same person as row {row.row_number} of this import.")
-        results.append(ImportRowResult(
-            row_number=row.row_number, outcome="created", connection_id=connection.id
-        ))
+        results.append(ImportRowResult(row_number=row.row_number, outcome="created", connection_id=connection.id))
 
     return ImportCommitResponse(
         created=sum(r.outcome == "created" for r in results),

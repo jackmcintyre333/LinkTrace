@@ -115,7 +115,11 @@ def fake_enrichment_api(monkeypatch):
     async def fake(url):
         calls.append(url)
         return LinkedInEnrichResponse(
-            linkedin_url=url, first_name="Sarah", company="Acme", enriched=True, message="Profile enriched via external API."
+            linkedin_url=url,
+            first_name="Sarah",
+            company="Acme",
+            enriched=True,
+            message="Profile enriched via external API.",
         )
 
     monkeypatch.setattr(settings, "linkedin_enrichment_api_url", "https://enrich.example/api")

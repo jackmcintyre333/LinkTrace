@@ -33,10 +33,7 @@ def _preview(client, auth_headers, content: bytes | None = None, filename="sheet
 
 def _importable(rows):
     """What the UI ticks by default: rows with no errors and no duplicate."""
-    return [
-        r for r in rows
-        if r["duplicate_of"] is None and not any(i["level"] == "error" for i in r["issues"])
-    ]
+    return [r for r in rows if r["duplicate_of"] is None and not any(i["level"] == "error" for i in r["issues"])]
 
 
 @pytest.mark.parametrize(
@@ -118,7 +115,14 @@ def test_preview_guesses_mapping_and_cleans_rows(client, auth_headers):
     # The title row above the table is skipped.
     assert body["headers"][0] == "Name"
     assert body["mapping"] == [
-        "name", "company", "email", "linkedin_url", "connected_at", "notes", "status", "notes",
+        "name",
+        "company",
+        "email",
+        "linkedin_url",
+        "connected_at",
+        "notes",
+        "status",
+        "notes",
     ]
     rows = {r["row_number"]: r for r in body["rows"]}
     assert set(rows) == {3, 4, 5, 6, 7, 8, 9, 10}
@@ -129,9 +133,7 @@ def test_preview_guesses_mapping_and_cleans_rows(client, auth_headers):
     assert ada["status"] == "connected"
     assert ada["source"] is None  # "How you met" is left for the user
     assert ada["connected_at"] == "2026-06-17"
-    assert ada["notes_summary"] == (
-        "Met at a meetup, very helpful\nNotes: https://docs.example.com/ada-notes"
-    )
+    assert ada["notes_summary"] == ("Met at a meetup, very helpful\nNotes: https://docs.example.com/ada-notes")
     assert ada["issues"] == []
 
     uncle = rows[4]
@@ -188,9 +190,7 @@ def test_commit_creates_rows_with_dates(client, auth_headers):
     assert result["created"] == len(rows) == 5
     assert result["duplicates"] == result["failed"] == 0
 
-    connections = {
-        c["first_name"]: c for c in client.get("/connections", headers=auth_headers).json()
-    }
+    connections = {c["first_name"]: c for c in client.get("/connections", headers=auth_headers).json()}
     followup = timedelta(days=settings.followup_days)
 
     # A real date from the sheet counts as contact and starts the follow-up.
@@ -201,9 +201,7 @@ def test_commit_creates_rows_with_dates(client, auth_headers):
     assert _when(ada["last_contacted_at"]) == sheet_date
     assert _when(ada["next_followup_at"]) == sheet_date + followup
     history = client.get(f"/connections/{ada['id']}/interactions", headers=auth_headers).json()
-    assert [(h["interaction_type"], _when(h["interaction_date"])) for h in history] == [
-        ("status_change", sheet_date)
-    ]
+    assert [(h["interaction_type"], _when(h["interaction_date"])) for h in history] == [("status_change", sheet_date)]
 
     # The default date dates the history and follow-up but isn't contact.
     uncle = connections["Uncle Bob"]

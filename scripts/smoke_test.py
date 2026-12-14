@@ -104,7 +104,9 @@ def main() -> None:
     check("New connection has no follow-up yet", r.json().get("next_followup_at") is None)
 
     r = client.put(f"/connections/{connection_id}", headers=headers, json={"status": "connected"})
-    check("Mark connected schedules follow-up", r.status_code == 200 and r.json()["next_followup_at"] is not None, r.text)
+    check(
+        "Mark connected schedules follow-up", r.status_code == 200 and r.json()["next_followup_at"] is not None, r.text
+    )
 
     r = client.post(
         f"/connections/{connection_id}/interactions",
@@ -166,7 +168,11 @@ def main() -> None:
     past = datetime.now(UTC).replace(microsecond=0).isoformat()
     client.put(f"/connections/{due_id}", headers=headers, json={"next_followup_at": past})
     r = client.get("/reminders/upcoming", headers=headers)
-    check("Upcoming reminders includes due connection", r.status_code == 200 and any(x["connection_id"] == due_id for x in r.json()), r.text)
+    check(
+        "Upcoming reminders includes due connection",
+        r.status_code == 200 and any(x["connection_id"] == due_id for x in r.json()),
+        r.text,
+    )
 
     print(f"\nResults: {PASS} passed, {FAIL} failed")
     sys.exit(1 if FAIL else 0)

@@ -45,24 +45,16 @@ class ReminderNotification(Base):
         nullable=False,
     )
     followup_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    status: Mapped[str] = mapped_column(
-        String(20), default=NotificationStatus.PENDING.value, nullable=False
-    )
+    status: Mapped[str] = mapped_column(String(20), default=NotificationStatus.PENDING.value, nullable=False)
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_error: Mapped[str | None] = mapped_column(Text)
     provider_message_id: Mapped[str | None] = mapped_column(String(200))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = (
-        CheckConstraint(
-            f"status IN ({_STATUS_VALUES})", name="ck_reminder_notifications_status"
-        ),
-        UniqueConstraint(
-            "connection_id", "followup_at", name="uq_reminder_notifications_followup"
-        ),
+        CheckConstraint(f"status IN ({_STATUS_VALUES})", name="ck_reminder_notifications_status"),
+        UniqueConstraint("connection_id", "followup_at", name="uq_reminder_notifications_followup"),
         # Hot path: the worker's "what still needs sending?" scan.
         Index("ix_reminder_notifications_status", "status"),
     )

@@ -32,9 +32,7 @@ def subscribe(db: Session, user: User) -> bool:
     user.email_notifications_enabled = True
     user.email_notifications_confirmed_at = None
     db.commit()
-    token = create_purpose_token(
-        user.id, CONFIRM_PURPOSE, timedelta(hours=settings.email_confirm_token_hours)
-    )
+    token = create_purpose_token(user.id, CONFIRM_PURPOSE, timedelta(hours=settings.email_confirm_token_hours))
     send_email(user.email, render_confirmation_email(user, token))
     return True
 

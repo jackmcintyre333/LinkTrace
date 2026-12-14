@@ -92,13 +92,11 @@ class Interaction(Base):
         ),
         # A transition needs a destination, and must actually change something.
         CheckConstraint(
-            "(status_from IS NULL OR status_to IS NOT NULL) "
-            "AND (status_from IS NULL OR status_from <> status_to)",
+            "(status_from IS NULL OR status_to IS NOT NULL) AND (status_from IS NULL OR status_from <> status_to)",
             name="ck_interactions_status_transition",
         ),
         CheckConstraint(
-            f"interaction_type <> '{InteractionType.STATUS_CHANGE.value}' "
-            "OR status_to IS NOT NULL",
+            f"interaction_type <> '{InteractionType.STATUS_CHANGE.value}' OR status_to IS NOT NULL",
             name="ck_interactions_status_change_has_target",
         ),
         # Makes it structurally impossible to log an interaction against

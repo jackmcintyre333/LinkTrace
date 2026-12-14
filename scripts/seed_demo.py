@@ -52,21 +52,86 @@ PEOPLE = [
 # (person_index, days_ago, type, direction, method, message, status_to)
 # status_to is the status this conversation moved the person into, if any.
 HISTORY = [
-    (0, 200, "linkedin", "outbound", "LinkedIn connection request", "Sent a request after her talk on payment idempotency.", "pending"),
-    (0, 192, "call", "inbound", "Phone call", "30 min chat. She walked me through how Stripe structures its platform teams. Offered to review my resume.", "connected"),
-    (1, 190, "email", "outbound", "Cold email", "Reached out about the observability role posted on their careers page.", "pending"),
-    (1, 183, "meeting", "outbound", "Coffee (in person)", "Coffee downtown. He is hiring in Q1 and asked me to ping him in January.", "connected"),
-    (2, 40, "message", "inbound", "LinkedIn DM", "Ana reached out about a backend opening. Sent her my resume.", "connected"),
-    (2, 34, "call", "outbound", "Screening call", "Recruiter screen went well. Waiting on the hiring manager loop.", None),
-    (3, 62, "meeting", "outbound", "Video call", "Talked about chaos engineering practice. He recommended two books and an internal blog series.", "connected"),
+    (
+        0,
+        200,
+        "linkedin",
+        "outbound",
+        "LinkedIn connection request",
+        "Sent a request after her talk on payment idempotency.",
+        "pending",
+    ),
+    (
+        0,
+        192,
+        "call",
+        "inbound",
+        "Phone call",
+        "30 min chat. She walked me through how Stripe structures its platform teams. Offered to review my resume.",
+        "connected",
+    ),
+    (
+        1,
+        190,
+        "email",
+        "outbound",
+        "Cold email",
+        "Reached out about the observability role posted on their careers page.",
+        "pending",
+    ),
+    (
+        1,
+        183,
+        "meeting",
+        "outbound",
+        "Coffee (in person)",
+        "Coffee downtown. He is hiring in Q1 and asked me to ping him in January.",
+        "connected",
+    ),
+    (
+        2,
+        40,
+        "message",
+        "inbound",
+        "LinkedIn DM",
+        "Ana reached out about a backend opening. Sent her my resume.",
+        "connected",
+    ),
+    (
+        2,
+        34,
+        "call",
+        "outbound",
+        "Screening call",
+        "Recruiter screen went well. Waiting on the hiring manager loop.",
+        None,
+    ),
+    (
+        3,
+        62,
+        "meeting",
+        "outbound",
+        "Video call",
+        "Talked about chaos engineering practice. He recommended two books and an internal blog series.",
+        "connected",
+    ),
     (4, 9, "email", "outbound", "Cold email", "Emailed about her team's hiring plans. No reply yet.", "pending"),
-    (5, 21, "linkedin", "outbound", "LinkedIn DM", "Messaged after seeing his post about Ramp's ledger rewrite. No reply yet.", "pending"),
+    (
+        5,
+        21,
+        "linkedin",
+        "outbound",
+        "LinkedIn DM",
+        "Messaged after seeing his post about Ramp's ledger rewrite. No reply yet.",
+        "pending",
+    ),
 ]
 
 # How long before their first conversation each person was added. People with
 # no conversations yet were added this many days ago.
 ADDED_LEAD_DAYS = 3
 ADDED_DAYS_AGO_IF_NO_HISTORY = 14
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -122,11 +187,7 @@ def main() -> None:
         # Entry for when each person was added, as not_connected.
         for idx, conn in enumerate(connections):
             first_contact = max((h[1] for h in HISTORY if h[0] == idx), default=None)
-            added_ago = (
-                first_contact + ADDED_LEAD_DAYS
-                if first_contact is not None
-                else ADDED_DAYS_AGO_IF_NO_HISTORY
-            )
+            added_ago = first_contact + ADDED_LEAD_DAYS if first_contact is not None else ADDED_DAYS_AGO_IF_NO_HISTORY
             db.add(
                 Interaction(
                     user_id=user.id,
@@ -141,9 +202,7 @@ def main() -> None:
         # Replay conversations oldest first so status_from is always the
         # status the person actually had at that moment.
         current = {idx: "not_connected" for idx in range(len(connections))}
-        for idx, ago, itype, direction, method, message, status_to in sorted(
-            HISTORY, key=lambda h: -h[1]
-        ):
+        for idx, ago, itype, direction, method, message, status_to in sorted(HISTORY, key=lambda h: -h[1]):
             conn = connections[idx]
             when = NOW - timedelta(days=ago)
             moved = status_to is not None and status_to != current[idx]
@@ -168,8 +227,7 @@ def main() -> None:
         # The replayed history must end where PEOPLE says each person is.
         for idx, conn in enumerate(connections):
             assert current[idx] == conn.status, (
-                f"{conn.first_name}: history ends at {current[idx]}, "
-                f"but PEOPLE says {conn.status}"
+                f"{conn.first_name}: history ends at {current[idx]}, but PEOPLE says {conn.status}"
             )
 
         db.commit()

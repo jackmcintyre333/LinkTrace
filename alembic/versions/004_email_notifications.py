@@ -69,16 +69,10 @@ def upgrade() -> None:
             "status IN (" + ", ".join(f"'{s}'" for s in NOTIFICATION_STATUSES) + ")",
             name="ck_reminder_notifications_status",
         ),
-        sa.UniqueConstraint(
-            "connection_id", "followup_at", name="uq_reminder_notifications_followup"
-        ),
+        sa.UniqueConstraint("connection_id", "followup_at", name="uq_reminder_notifications_followup"),
     )
-    op.create_index(
-        "ix_reminder_notifications_user_id", "reminder_notifications", ["user_id"]
-    )
-    op.create_index(
-        "ix_reminder_notifications_status", "reminder_notifications", ["status"]
-    )
+    op.create_index("ix_reminder_notifications_user_id", "reminder_notifications", ["user_id"])
+    op.create_index("ix_reminder_notifications_status", "reminder_notifications", ["status"])
 
 
 def downgrade() -> None:
