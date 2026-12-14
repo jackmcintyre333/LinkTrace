@@ -10,6 +10,8 @@ labels:
 
 resources:
   - api.yaml
+  - api-hpa.yaml
+  - migrate-job.yaml
   - reminder-worker.yaml
   - frontend.yaml
   - ingress.yaml

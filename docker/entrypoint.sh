@@ -13,8 +13,13 @@ psycopg.connect(url).close()
   sleep 1
 done
 
-echo "Running migrations..."
-alembic upgrade head
+# On Kubernetes a dedicated Job (k8s/base/migrate-job.yaml) owns migrations and
+# the api runs with RUN_MIGRATIONS=false, so several replicas never race.
+# docker compose keeps the default and migrates on start.
+if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
+  echo "Running migrations..."
+  alembic upgrade head
+fi
 
 echo "Starting application..."
 exec "$@"

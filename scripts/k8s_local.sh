@@ -53,11 +53,19 @@ build_and_import() {
 }
 
 apply() {
+  # Job templates are immutable, so the migrate Job is recreated on every
+  # deploy (Argo CD does the same via its hook-delete-policy).
+  kctl delete job migrate --ignore-not-found --wait >/dev/null 2>&1 || true
   kubectl --context "k3d-$CLUSTER" apply -k "$ROOT/k8s/overlays/local"
 }
 
 wait_ready() {
-  for name in statefulset/postgres deployment/redis deployment/api deployment/frontend; do
+  kctl rollout status statefulset/postgres --timeout=180s
+  if ! kctl wait --for=condition=complete job/migrate --timeout=180s; then
+    kctl logs job/migrate >&2 || true
+    return 1
+  fi
+  for name in deployment/redis deployment/api deployment/frontend; do
     kctl rollout status "$name" --timeout=180s
   done
   echo "LinkTrace is up: http://localhost:8080  (API docs: http://localhost:8080/api/docs)"
