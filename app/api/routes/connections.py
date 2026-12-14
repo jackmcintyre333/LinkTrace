@@ -3,6 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 
+from app import analytics
 from app.api.deps import CurrentUserId, DbSession, RedisDep
 from app.api.rate_limit import limit_enrich
 from app.models.enums import ConnectionStatus
@@ -31,8 +32,7 @@ async def enrich_linkedin(
 
 
 DUPLICATE_LINKEDIN_DETAIL = (
-    "A connection with this LinkedIn URL already exists. "
-    "Update that connection instead of creating a duplicate."
+    "A connection with this LinkedIn URL already exists. Update that connection instead of creating a duplicate."
 )
 
 
@@ -54,9 +54,7 @@ def _conflict(exc: IntegrityError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
 
-UNKNOWN_STATUS_DETAIL = (
-    "'unknown' is only set by spreadsheet import. Choose connected, pending, or not connected."
-)
+UNKNOWN_STATUS_DETAIL = "'unknown' is only set by spreadsheet import. Choose connected, pending, or not connected."
 
 
 @router.post("", response_model=ConnectionResponse, status_code=status.HTTP_201_CREATED)
@@ -72,6 +70,7 @@ def create_connection(
     except IntegrityError as exc:
         db.rollback()
         raise _conflict(exc) from exc
+    analytics.emit("connection_added", user_id=user_id, status=connection.status)
     return ConnectionResponse.model_validate(connection)
 
 
@@ -142,6 +141,7 @@ def create_interaction(
     if connection is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found")
     interaction = interaction_service.create_interaction(db, user_id, connection, payload)
+    analytics.emit("interaction_logged", user_id=user_id, interaction_type=payload.interaction_type)
     return InteractionResponse.model_validate(interaction)
 
 

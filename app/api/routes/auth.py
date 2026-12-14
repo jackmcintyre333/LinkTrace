@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 
+from app import analytics
 from app.api.deps import CurrentUser, DbSession
 from app.api.rate_limit import limit_login
 from app.auth.jwt import create_access_token
@@ -19,6 +20,7 @@ def register(payload: UserRegister, db: DbSession) -> UserResponse:
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered") from exc
+    analytics.emit("user_signed_up", user_id=user.id)
     return UserResponse.model_validate(user)
 
 
@@ -31,6 +33,7 @@ def login(payload: UserLogin, db: DbSession) -> TokenResponse:
             detail="Incorrect email or password",
         )
     token = create_access_token(user.id)
+    analytics.emit("user_logged_in", user_id=user.id)
     return TokenResponse(access_token=token)
 
 
