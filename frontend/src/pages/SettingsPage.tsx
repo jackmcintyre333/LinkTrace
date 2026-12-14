@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { Icon } from "../components/Icon";
+import { Alert, Avatar, PageHeader } from "../components/ui";
+import { useAuth } from "../context/AuthContext";
 import type { NotificationSettings } from "../types";
 
 export function SettingsPage() {
+  const { user } = useAuth();
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -36,104 +40,100 @@ export function SettingsPage() {
 
   const pending = settings?.email_notifications_enabled && !settings.email_notifications_confirmed;
   const active = settings?.email_notifications_enabled && settings.email_notifications_confirmed;
+  const displayName = [user?.first_name, user?.last_name].filter(Boolean).join(" ");
 
   return (
-    <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900">Settings</h1>
+    <div className="mx-auto max-w-2xl space-y-10">
+      <PageHeader eyebrow="Settings" title="Your account" />
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">Reminder emails</h2>
-            <p className="mt-1 max-w-xl text-sm text-slate-500">
-              Get an email when it's time to follow up with a connection. Only follow-ups
-              that come due after you turn this on are emailed; anything already overdue
-              stays on your dashboard.
+      {user && (
+        <section className="flex items-center gap-4">
+          <Avatar first={user.first_name} last={user.last_name} seed={user.id} size="lg" />
+          <div className="min-w-0">
+            {displayName && <p className="font-display text-xl font-medium">{displayName}</p>}
+            <p className="truncate text-ink-2">{user.email}</p>
+          </div>
+        </section>
+      )}
+
+      <section className="card overflow-hidden" aria-labelledby="reminders-heading">
+        <div className="flex items-start gap-4 p-5 sm:p-6">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-sunken text-ink-2">
+            <Icon name="bell" className="size-[18px]" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <h2 id="reminders-heading" className="font-display text-lg font-medium">
+                Reminder emails
+              </h2>
+              {settings && (
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
+                    active
+                      ? "bg-accent-soft text-accent"
+                      : pending
+                        ? "bg-mark-soft text-mark-ink"
+                        : "bg-sunken text-ink-3"
+                  }`}
+                >
+                  <span
+                    className={`size-1.5 rounded-full ${active ? "bg-accent" : pending ? "bg-pending" : "bg-ink-3"}`}
+                  />
+                  {active ? "On" : pending ? "Awaiting confirmation" : "Off"}
+                </span>
+              )}
+            </div>
+            <p className="mt-1.5 text-sm text-pretty text-ink-2">
+              An email when it's time to follow up with someone. Only follow-ups that come due after
+              you turn this on are sent; anything already overdue stays on your Today page.
             </p>
           </div>
-          {settings && (
-            <span
-              className={`rounded-full px-3 py-1 text-xs font-medium ${
-                active
-                  ? "bg-green-100 text-green-800"
-                  : pending
-                    ? "bg-amber-100 text-amber-800"
-                    : "bg-slate-100 text-slate-600"
-              }`}
-            >
-              {active ? "On" : pending ? "Awaiting confirmation" : "Off"}
-            </span>
-          )}
         </div>
 
         {settings && (
-          <div className="mt-6 space-y-4">
-            <p className="text-sm text-slate-700">
+          <div className="flex flex-col gap-4 border-t border-line bg-sunken/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <p className="min-w-0 text-sm text-ink-2">
               {active && (
                 <>
-                  Reminders are sent to <strong>{settings.email}</strong>.
+                  Sending to <strong className="font-medium text-ink">{settings.email}</strong>
                 </>
               )}
               {pending && (
                 <>
-                  We sent a confirmation link to <strong>{settings.email}</strong>. Reminders
-                  start once you click it.
+                  Check <strong className="font-medium text-ink">{settings.email}</strong> for a
+                  confirmation link.
                 </>
               )}
               {!settings.email_notifications_enabled && (
                 <>
-                  Reminders would be sent to <strong>{settings.email}</strong>. You'll need to
-                  confirm by email first.
+                  We'll send to <strong className="font-medium text-ink">{settings.email}</strong>{" "}
+                  after you confirm.
                 </>
               )}
             </p>
-
-            <div className="flex flex-wrap gap-3">
+            <div className="flex shrink-0 flex-wrap gap-2">
               {!settings.email_notifications_enabled && (
-                <button
-                  type="button"
-                  onClick={subscribe}
-                  disabled={busy}
-                  className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
-                >
-                  Turn on reminder emails
+                <button type="button" onClick={subscribe} disabled={busy} className="btn btn-primary">
+                  Turn on
                 </button>
               )}
               {pending && (
-                <button
-                  type="button"
-                  onClick={subscribe}
-                  disabled={busy}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  Resend confirmation email
+                <button type="button" onClick={subscribe} disabled={busy} className="btn btn-secondary">
+                  Resend email
                 </button>
               )}
               {settings.email_notifications_enabled && (
-                <button
-                  type="button"
-                  onClick={unsubscribe}
-                  disabled={busy}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  {pending ? "Cancel" : "Turn off reminder emails"}
+                <button type="button" onClick={unsubscribe} disabled={busy} className="btn btn-ghost">
+                  {pending ? "Cancel" : "Turn off"}
                 </button>
               )}
             </div>
           </div>
         )}
-
-        {notice && (
-          <div className="mt-4 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">
-            {notice}
-          </div>
-        )}
-        {error && (
-          <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            {error}
-          </div>
-        )}
       </section>
+
+      {notice && <Alert tone="success">{notice}</Alert>}
+      {error && <Alert>{error}</Alert>}
     </div>
   );
 }

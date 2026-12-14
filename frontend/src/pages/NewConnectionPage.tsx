@@ -1,23 +1,24 @@
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { ConnectionForm } from "../components/ConnectionForm";
+import { PageHeader } from "../components/ui";
 import type { ConnectionCreate } from "../types";
 
 export function NewConnectionPage() {
   const navigate = useNavigate();
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Add connection</h1>
-        <p className="mt-1 text-slate-500">
-          Build your network with contact details, notes, and follow-up reminders.
-        </p>
-      </div>
+    <div className="mx-auto max-w-2xl space-y-8">
+      <PageHeader
+        back={{ to: "/connections", label: "People" }}
+        title="Add a person"
+        description="Only a name, email or LinkedIn is needed. Everything else can come later."
+      />
 
-      <div className="rounded-xl border border-slate-200 bg-white p-6">
+      <div className="card p-5 sm:p-7">
         <ConnectionForm
-          submitLabel="Create connection"
+          submitLabel="Add to ledger"
+          onCancel={() => navigate(-1)}
           onEnrich={async (url) => {
             const result = await api.enrichLinkedIn(url);
             return {

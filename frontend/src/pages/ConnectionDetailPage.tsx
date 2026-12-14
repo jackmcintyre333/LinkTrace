@@ -2,15 +2,20 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { ConnectionForm } from "../components/ConnectionForm";
+import { Icon, type IconName } from "../components/Icon";
 import { InteractionForm } from "../components/InteractionForm";
 import { MissingInfoForm } from "../components/MissingInfoForm";
-import { StatusBadge } from "../components/StatusBadge";
+import { StatusBadge, STATUS_LABELS } from "../components/StatusBadge";
+import { Alert, Avatar, Loading } from "../components/ui";
 import {
   connectionName,
+  daysFromToday,
   formatDate,
   formatDateTime,
   formatDay,
   missingSummary,
+  relativeDay,
+  roleLine,
 } from "../lib/utils";
 import type { Connection, ConnectionUpdate, Interaction } from "../types";
 
@@ -57,21 +62,15 @@ export function ConnectionDetailPage() {
     }
   };
 
-  if (loading) {
-    return <p className="text-slate-500">Loading connection…</p>;
-  }
+  if (loading) return <Loading label="Loading person" rows={3} />;
 
-  if (error && !connection) {
-    return (
-      <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-700">
-        {error}
-      </div>
-    );
-  }
+  if (error && !connection) return <Alert>{error}</Alert>;
 
   if (!connection) return null;
 
   const missing = connection.missing_fields;
+  const name = connectionName(connection.first_name, connection.last_name);
+  const role = roleLine(connection.job_title, connection.company);
   const saveFlag = async (changes: ConnectionUpdate) => {
     try {
       setConnection(await api.updateConnection(connection.id, changes));
@@ -81,62 +80,79 @@ export function ConnectionDetailPage() {
   };
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <Link
-            to="/connections"
-            className="text-sm text-slate-500 hover:text-slate-700"
-          >
-            ← Back to connections
-          </Link>
-          <div className="mt-2 flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-bold text-slate-900">
-              {connectionName(connection.first_name, connection.last_name)}
-            </h1>
-            <StatusBadge status={connection.status} />
+    <div className="space-y-10">
+      <header>
+        <Link
+          to="/connections"
+          className="-ml-1 mb-6 inline-flex items-center gap-1.5 rounded-md px-1 py-0.5 text-sm text-ink-3 transition-colors hover:text-ink"
+        >
+          <Icon name="back" className="size-3.5" />
+          People
+        </Link>
+
+        <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex items-start gap-5">
+            <Avatar first={connection.first_name} last={connection.last_name} seed={connection.id} size="lg" />
+            <div className="min-w-0 pt-1">
+              <h1 className="font-display text-3xl leading-tight font-medium text-balance sm:text-4xl">{name}</h1>
+              <p className="mt-1 text-ink-2">{role || "No role on file"}</p>
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <StatusBadge status={connection.status} />
+                {connection.email && (
+                  <ContactLink href={`mailto:${connection.email}`} icon="mail" label={`Email ${name}`}>
+                    {connection.email}
+                  </ContactLink>
+                )}
+                {connection.phone_number && (
+                  <ContactLink href={`tel:${connection.phone_number}`} icon="phone" label={`Call ${name}`}>
+                    {connection.phone_number}
+                  </ContactLink>
+                )}
+                {connection.linkedin_url && (
+                  <ContactLink href={connection.linkedin_url} icon="linkedin" label={`${name} on LinkedIn`} external>
+                    LinkedIn
+                  </ContactLink>
+                )}
+              </div>
+            </div>
           </div>
-          <p className="mt-1 text-slate-500">
-            {[connection.job_title, connection.company]
-              .filter(Boolean)
-              .join(" at ") || "No role on file"}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setEditing((v) => !v)}
-            className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            {editing ? "Cancel edit" : "Edit"}
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleDelete()}
-            disabled={deleting}
-            className="rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
-          >
-            {deleting ? "Deleting…" : "Delete"}
-          </button>
-        </div>
-      </div>
 
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-700">
-          {error}
+          {!editing && (
+            <div className="flex shrink-0 gap-1.5">
+              <button type="button" onClick={() => setEditing(true)} className="btn btn-secondary">
+                <Icon name="edit" className="size-3.5" />
+                Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDelete()}
+                disabled={deleting}
+                className="btn btn-danger"
+                aria-label="Delete connection"
+              >
+                <Icon name="trash" className="size-3.5" />
+                <span className="sm:sr-only">{deleting ? "Deleting…" : "Delete"}</span>
+              </button>
+            </div>
+          )}
         </div>
-      )}
+      </header>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+      {error && <Alert>{error}</Alert>}
+
+      <div className="grid gap-10 lg:grid-cols-[1fr_19rem] lg:gap-12">
+        <div className="min-w-0 space-y-10">
           {!editing && missing.length > 0 && (
-            <section className="rounded-xl border border-amber-300 bg-amber-50 p-6">
-              <h2 className="text-base font-semibold text-amber-900">Missing info</h2>
-              <p className="mt-1 text-sm text-amber-800">
-                Add {missingSummary(missing)} so you remember who this is and when to follow up.
-                Fill in what you know; the rest can wait.
+            <section className="rounded-2xl border border-mark bg-mark-soft p-5 sm:p-6">
+              <h2 className="flex items-center gap-2 font-display text-lg font-medium">
+                <Icon name="highlighter" className="size-[18px] text-mark-ink" />
+                A few gaps
+              </h2>
+              <p className="mt-1 text-sm text-pretty text-ink-2">
+                Add <span className="marked">{missingSummary(missing)}</span> so you remember who
+                this is and when to follow up. Fill in what you know; the rest can wait.
               </p>
-              <div className="mt-4">
+              <div className="mt-5">
                 <MissingInfoForm
                   key={connection.updated_at}
                   connection={connection}
@@ -149,22 +165,37 @@ export function ConnectionDetailPage() {
           )}
 
           {editing ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-6">
+            <section className="card p-5 sm:p-7">
+              <h2 className="mb-6 font-display text-xl font-medium">Edit details</h2>
               <ConnectionForm
                 initial={connection}
                 submitLabel="Save changes"
+                onCancel={() => setEditing(false)}
                 onSubmit={async (data) => {
                   const updated = await api.updateConnection(connection.id, data);
                   setConnection(updated);
                   setEditing(false);
                 }}
               />
-            </div>
+            </section>
           ) : (
             <>
-              <section className="rounded-xl border border-slate-200 bg-white p-6">
-                <h2 className="text-base font-semibold text-slate-900">Contact</h2>
-                <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+              {connection.notes_summary && (
+                <section aria-labelledby="notes-heading">
+                  <h2 id="notes-heading" className="eyebrow mb-3">
+                    Notes
+                  </h2>
+                  <p className="border-l-2 border-mark pl-4 text-[15px] leading-relaxed whitespace-pre-wrap text-ink">
+                    {connection.notes_summary}
+                  </p>
+                </section>
+              )}
+
+              <section aria-labelledby="details-heading">
+                <h2 id="details-heading" className="eyebrow mb-3">
+                  Details
+                </h2>
+                <dl className="card grid divide-y divide-line sm:grid-cols-2 sm:divide-y-0">
                   <Detail label="Email" value={connection.email} />
                   <Detail label="Phone" value={connection.phone_number} />
                   <Detail
@@ -172,13 +203,9 @@ export function ConnectionDetailPage() {
                     missing={missing.includes("linkedin_url")}
                     value={
                       connection.linkedin_url ? (
-                        <a
-                          href={connection.linkedin_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-brand-600 hover:underline"
-                        >
+                        <a href={connection.linkedin_url} target="_blank" rel="noreferrer" className="link inline-flex items-center gap-1">
                           View profile
+                          <Icon name="external" className="size-3" />
                         </a>
                       ) : connection.linkedin_not_applicable ? (
                         <NotApplicable onUndo={() => void saveFlag({ linkedin_not_applicable: false })} />
@@ -195,115 +222,162 @@ export function ConnectionDetailPage() {
                       ) : null)
                     }
                   />
+                  <Detail label="Job title" value={connection.job_title} />
                   <Detail label="How you met" value={connection.source} />
                 </dl>
               </section>
-
-              {connection.notes_summary && (
-                <section className="rounded-xl border border-slate-200 bg-white p-6">
-                  <h2 className="text-base font-semibold text-slate-900">Notes</h2>
-                  <p className="mt-3 whitespace-pre-wrap text-sm text-slate-600">
-                    {connection.notes_summary}
-                  </p>
-                </section>
-              )}
             </>
           )}
 
-          <section>
-            <h2 className="mb-4 text-base font-semibold text-slate-900">
-              Interaction history
+          <section aria-labelledby="timeline-heading">
+            <h2 id="timeline-heading" className="eyebrow mb-4">
+              Timeline
             </h2>
             {interactions.length === 0 ? (
-              <p className="text-sm text-slate-500">No interactions logged yet.</p>
+              <p className="text-sm text-ink-3">Nothing logged yet. Your first conversation goes here.</p>
             ) : (
-              <div className="space-y-3">
+              <ol className="relative space-y-6 before:absolute before:top-2 before:bottom-2 before:left-[5px] before:w-px before:bg-line-strong">
                 {interactions.map((i) => (
-                  <div
-                    key={i.id}
-                    className="rounded-xl border border-slate-200 bg-white px-5 py-4"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-sm font-medium capitalize text-slate-900">
-                        {i.interaction_type === "status_change"
-                          ? i.status_from
-                            ? "Status changed"
-                            : "Added to network"
-                          : i.interaction_type.replace("_", " ")}
-                        {i.outreach_method && (
-                          <span className="font-normal text-slate-500">
-                            {" "}
-                            via {i.outreach_method}
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-xs text-slate-400">
-                        {formatDateTime(i.interaction_date)}
-                      </p>
-                    </div>
-                    {i.status_to && (
-                      <p className="mt-2 flex items-center gap-2 text-xs">
-                        {i.status_from && (
-                          <>
-                            <StatusBadge status={i.status_from} />
-                            <span aria-hidden="true" className="text-slate-400">
-                              →
-                            </span>
-                          </>
-                        )}
-                        <StatusBadge status={i.status_to} />
-                      </p>
-                    )}
-                    {i.message && (
-                      <p className="mt-2 text-sm text-slate-600">{i.message}</p>
-                    )}
-                  </div>
+                  <TimelineItem key={i.id} interaction={i} />
                 ))}
-              </div>
+              </ol>
             )}
           </section>
         </div>
 
-        <div className="space-y-6">
-          <section className="rounded-xl border border-slate-200 bg-white p-5">
-            <h2 className="text-base font-semibold text-slate-900">Follow-up</h2>
-            <dl className="mt-4 space-y-3 text-sm">
-              <div>
-                <dt className="text-slate-500">When you connected</dt>
-                <dd
-                  className={
-                    missing.includes("connected_on")
-                      ? "font-medium text-amber-700"
-                      : "font-medium text-slate-900"
-                  }
-                >
-                  {missing.includes("connected_on") ? "Missing" : formatDay(connection.connected_on)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">Last contacted</dt>
-                <dd className="font-medium text-slate-900">
-                  {formatDate(connection.last_contacted_at)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">Next follow-up</dt>
-                <dd className="font-medium text-slate-900">
-                  {formatDate(connection.next_followup_at)}
-                </dd>
-              </div>
-            </dl>
-          </section>
+        <aside className="space-y-6 lg:sticky lg:top-10 lg:self-start">
+          <FollowUpCard connection={connection} />
 
-          <InteractionForm
-            onSubmit={async (data) => {
-              await api.createInteraction(connection.id, data);
-              await load();
-            }}
-          />
-        </div>
+          <section className="card p-5" aria-labelledby="log-heading">
+            <h2 id="log-heading" className="mb-5 font-display text-lg font-medium">
+              Log an interaction
+            </h2>
+            <InteractionForm
+              onSubmit={async (data) => {
+                await api.createInteraction(connection.id, data);
+                await load();
+              }}
+            />
+          </section>
+        </aside>
       </div>
     </div>
+  );
+}
+
+function ContactLink({
+  href,
+  icon,
+  label,
+  external = false,
+  children,
+}: {
+  href: string;
+  icon: IconName;
+  label: string;
+  external?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      href={href}
+      aria-label={label}
+      {...(external ? { target: "_blank", rel: "noreferrer" } : {})}
+      className="inline-flex max-w-full items-center gap-1.5 truncate text-[13px] text-ink-2 transition-colors hover:text-accent"
+    >
+      <Icon name={icon} className="size-3.5" />
+      <span className="truncate">{children}</span>
+    </a>
+  );
+}
+
+function FollowUpCard({ connection }: { connection: Connection }) {
+  const next = connection.next_followup_at;
+  const days = next ? daysFromToday(next) : null;
+  const dateMissing = connection.missing_fields.includes("connected_on");
+
+  return (
+    <section className="card overflow-hidden" aria-labelledby="followup-heading">
+      <div className={`px-5 pt-5 pb-4 ${days !== null && days <= 0 ? "bg-due-soft" : ""}`}>
+        <h2 id="followup-heading" className="eyebrow">
+          Next follow-up
+        </h2>
+        {next ? (
+          <>
+            <p className={`mt-1.5 font-display text-2xl font-medium ${days! <= 0 ? "text-due" : ""}`}>
+              {days === 0 ? "Today" : days! < 0 ? `Due ${relativeDay(next)}` : relativeDay(next)}
+            </p>
+            <p className="text-sm text-ink-3">{formatDate(next)}</p>
+          </>
+        ) : (
+          <p className="mt-1.5 text-sm text-ink-2">
+            None scheduled. Logging an interaction sets one.
+          </p>
+        )}
+      </div>
+      <dl className="divide-y divide-line border-t border-line text-sm">
+        <div className="flex justify-between gap-4 px-5 py-3">
+          <dt className="text-ink-3">Connected</dt>
+          <dd className="text-right font-medium">
+            {dateMissing ? <span className="marked">Missing</span> : formatDay(connection.connected_on)}
+          </dd>
+        </div>
+        <div className="flex justify-between gap-4 px-5 py-3">
+          <dt className="text-ink-3">Last contact</dt>
+          <dd className="text-right font-medium" title={formatDate(connection.last_contacted_at)}>
+            {connection.last_contacted_at ? relativeDay(connection.last_contacted_at) : "—"}
+          </dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
+function TimelineItem({ interaction: i }: { interaction: Interaction }) {
+  const isStatus = i.interaction_type === "status_change";
+  const title = isStatus
+    ? i.status_from
+      ? "Status changed"
+      : "Added to your network"
+    : i.interaction_type[0].toUpperCase() + i.interaction_type.slice(1);
+
+  return (
+    <li className="relative pl-7">
+      <span
+        aria-hidden="true"
+        className={`absolute top-1.5 left-0 size-[11px] rounded-full ring-4 ring-paper ${
+          isStatus ? "border-2 border-line-strong bg-paper" : "bg-accent"
+        }`}
+      />
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+        <p className={`text-sm font-medium ${isStatus ? "text-ink-2" : ""}`}>
+          {title}
+          {i.outreach_method && <span className="font-normal text-ink-3"> via {i.outreach_method}</span>}
+        </p>
+        <time dateTime={i.interaction_date} className="text-xs text-ink-3 tabular-nums" title={formatDateTime(i.interaction_date)}>
+          {formatDate(i.interaction_date)}
+        </time>
+      </div>
+      {i.status_to && (
+        <p className="mt-1 text-[13px] text-ink-3">
+          {i.status_from && (
+            <>
+              {STATUS_LABELS[i.status_from]}
+              <span aria-hidden="true" className="mx-1.5">
+                →
+              </span>
+              <span className="sr-only">to </span>
+            </>
+          )}
+          <span className="font-medium text-ink-2">{STATUS_LABELS[i.status_to]}</span>
+        </p>
+      )}
+      {i.message && (
+        <p className="mt-2 rounded-xl bg-surface px-4 py-3 text-sm whitespace-pre-wrap text-ink shadow-[0_0_0_1px_var(--color-line)]">
+          {i.message}
+        </p>
+      )}
+    </li>
   );
 }
 
@@ -317,10 +391,10 @@ function Detail({
   missing?: boolean;
 }) {
   return (
-    <div>
-      <dt className="text-slate-500">{label}</dt>
-      <dd className={`mt-0.5 font-medium ${missing ? "text-amber-700" : "text-slate-900"}`}>
-        {value || (missing ? "Missing" : "—")}
+    <div className="min-w-0 px-5 py-3.5 sm:[&:nth-child(n+3)]:border-t sm:[&:nth-child(n+3)]:border-line">
+      <dt className="text-[13px] text-ink-3">{label}</dt>
+      <dd className="mt-0.5 truncate text-sm font-medium">
+        {value || (missing ? <span className="marked">Missing</span> : <span className="text-ink-3">—</span>)}
       </dd>
     </div>
   );
@@ -328,9 +402,9 @@ function Detail({
 
 function NotApplicable({ onUndo }: { onUndo: () => void }) {
   return (
-    <span className="font-normal text-slate-500">
+    <span className="font-normal text-ink-3">
       Doesn't have one{" "}
-      <button type="button" onClick={onUndo} className="text-brand-600 hover:underline">
+      <button type="button" onClick={onUndo} className="link cursor-pointer text-[13px]">
         Undo
       </button>
     </span>

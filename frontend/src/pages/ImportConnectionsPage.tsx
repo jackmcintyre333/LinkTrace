@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
-import { todayIso } from "../lib/utils";
+import { Icon } from "../components/Icon";
+import { Alert, PageHeader } from "../components/ui";
+import { plural, todayIso } from "../lib/utils";
 import type {
   ConnectionStatus,
   ImportField,
@@ -68,7 +70,8 @@ interface EditableRow extends ImportPreviewRow {
   include: boolean;
 }
 
-const inputBase = "w-full min-w-32 rounded border px-2 py-1 text-sm";
+const inputBase =
+  "w-full min-w-32 rounded-lg border bg-surface px-2.5 py-1.5 text-sm text-ink transition-colors focus:border-accent focus:ring-2 focus:ring-accent/20 focus:outline-none";
 
 // Empty cells the app will ask about after import, highlighted in amber.
 // Same rules as the API's missing_fields; nothing here blocks importing.
@@ -85,7 +88,7 @@ function rowMissing(row: ImportRow): Set<NudgedField> {
 }
 
 function cellClass(missing: boolean): string {
-  return `${inputBase} ${missing ? "border-amber-300 bg-amber-50" : "border-slate-200"}`;
+  return `${inputBase} ${missing ? "border-mark bg-mark-soft" : "border-line"}`;
 }
 
 function hasError(row: ImportPreviewRow): boolean {
@@ -157,84 +160,72 @@ export function ImportConnectionsPage() {
   const selectedCount = rows.filter((r) => r.include).length;
   const incompleteCount = rows.filter((r) => r.include && rowMissing(r).size > 0).length;
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Import connections</h1>
-        <p className="mt-1 text-slate-500">
-          Upload a .csv or .xlsx sheet. We'll guess which column is which; review everything
-          before it's saved.
-        </p>
-      </div>
+  const step = result ? 3 : preview ? 2 : 1;
 
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-700">
-          {error}
-        </div>
-      )}
+  return (
+    <div className="space-y-8">
+      <PageHeader
+        eyebrow="Import"
+        title="Bring in a spreadsheet"
+        description="Upload a .csv or .xlsx. We'll guess which column is which, and nothing is saved until you've checked it."
+      />
+
+      <Steps current={step} />
+
+      {error && <Alert>{error}</Alert>}
 
       {result ? (
         <ImportResults result={result} onAgain={reset} />
       ) : !preview ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
-          <label className="inline-flex cursor-pointer items-center justify-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
-            {busy ? "Reading…" : "Choose a file"}
-            <input
-              type="file"
-              accept=".csv,.xlsx"
-              className="sr-only"
-              disabled={busy}
-              onChange={(e) => handleFile(e.target.files?.[0])}
-            />
-          </label>
-          <p className="mt-3 text-sm text-slate-500">Up to 5 MB and 1,000 rows. First sheet only.</p>
-        </div>
+        <DropZone busy={busy} onFile={handleFile} />
       ) : (
         <>
-          <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
-            <div className="space-y-1">
-              <h2 className="font-semibold text-slate-900">Step 1: Check how your columns are read</h2>
-              <p className="text-sm text-slate-600">
-                Each column in your sheet is matched to a field in LinkTrace. We've guessed the
-                matches from your column names and contents. If one is wrong, pick the right field
-                from its dropdown.
+          <section className="card overflow-hidden" aria-labelledby="columns-heading">
+            <div className="space-y-1.5 border-b border-line p-5 sm:p-6">
+              <h2 id="columns-heading" className="font-display text-xl font-medium">
+                Check how your columns are read
+              </h2>
+              <p className="text-sm text-pretty text-ink-2">
+                We matched each column to a field from its name and contents. If one is wrong, pick
+                the right field.
               </p>
-              <p className="text-sm text-amber-700">
-                Changing a match re-reads the sheet, so any edits you've made in step 2 are lost.
-                Check your columns first.
+              <p className="flex items-start gap-2 text-sm text-mark-ink">
+                <Icon name="highlighter" className="mt-0.5 size-3.5" />
+                Changing a match re-reads the sheet, so edits to the rows below are lost. Fix
+                columns first.
               </p>
             </div>
 
-            <div className="hidden grid-cols-3 gap-4 border-b border-slate-200 pb-2 text-xs font-medium uppercase tracking-wide text-slate-500 md:grid">
+            <div className="hidden grid-cols-3 gap-6 border-b border-line bg-sunken/50 px-6 py-2.5 text-xs font-medium text-ink-3 md:grid">
               <span>Column in your sheet</span>
-              <span>Example from your sheet</span>
+              <span>Example</span>
               <span>Save it as</span>
             </div>
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-line">
               {preview.headers.map((header, i) => {
                 const field = preview.mapping[i];
                 const example = preview.cells.find((c) => c[i])?.[i];
                 return (
                   <li
                     key={i}
-                    className={`grid gap-2 py-3 md:grid-cols-3 md:gap-4 ${field === "ignore" ? "opacity-60" : ""}`}
+                    className={`grid gap-2 px-5 py-4 transition-opacity md:grid-cols-3 md:gap-6 md:px-6 ${field === "ignore" ? "opacity-55" : ""}`}
                   >
                     <div>
-                      <p className="text-xs text-slate-500 md:hidden">Column in your sheet</p>
-                      <p className="break-words font-medium text-slate-900">{header}</p>
+                      <p className="text-xs text-ink-3 md:hidden">Column</p>
+                      <p className="font-medium break-words">{header}</p>
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs text-slate-500 md:hidden">Example from your sheet</p>
+                      <p className="text-xs text-ink-3 md:hidden">Example</p>
                       {example ? (
-                        <p className="truncate text-sm text-slate-600" title={example}>
-                          "{example}"
+                        <p className="truncate font-display text-sm text-ink-2 italic" title={example}>
+                          “{example}”
                         </p>
                       ) : (
-                        <p className="text-sm italic text-slate-400">Every cell is empty</p>
+                        <p className="text-sm text-ink-3">Every cell is empty</p>
                       )}
                     </div>
                     <div>
-                      <label className="text-xs text-slate-500 md:hidden" htmlFor={`map-${i}`}>
+                      <label className="text-xs text-ink-3 md:hidden" htmlFor={`map-${i}`}>
                         Save it as
                       </label>
                       <select
@@ -243,7 +234,7 @@ export function ImportConnectionsPage() {
                         value={field}
                         disabled={busy}
                         onChange={(e) => handleRemap(i, e.target.value as ImportField)}
-                        className="w-full rounded border border-slate-200 px-2 py-1 text-sm"
+                        className="input mt-0 py-2 text-sm"
                       >
                         {Object.entries(FIELD_LABELS).map(([value, label]) => (
                           <option key={value} value={value}>
@@ -251,7 +242,7 @@ export function ImportConnectionsPage() {
                           </option>
                         ))}
                       </select>
-                      <p className="mt-1 text-xs text-slate-500">{fieldHelp(field, header)}</p>
+                      <p className="hint text-xs">{fieldHelp(field, header)}</p>
                     </div>
                   </li>
                 );
@@ -259,39 +250,41 @@ export function ImportConnectionsPage() {
             </ul>
           </section>
 
-          <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <h2 className="font-semibold text-slate-900">Step 2: Review your rows</h2>
-                <p className="text-sm text-slate-500">
-                  Fix anything that looks wrong and untick rows you don't want. Rows with errors
-                  or duplicates start unticked.
+          <section className="card overflow-hidden" aria-labelledby="rows-heading">
+            <div className="flex flex-col gap-4 border-b border-line p-5 sm:p-6 lg:flex-row lg:items-end lg:justify-between">
+              <div className="space-y-1.5">
+                <h2 id="rows-heading" className="font-display text-xl font-medium">
+                  Review your rows
+                </h2>
+                <p className="text-sm text-pretty text-ink-2">
+                  Fix anything that looks off and untick rows you don't want. Errors and duplicates
+                  start unticked.
                 </p>
                 {incompleteCount > 0 && (
-                  <p className="mt-1 text-sm text-amber-800">
-                    <span className="mr-1 inline-block h-3 w-3 rounded-sm border border-amber-300 bg-amber-50 align-middle" />
-                    {incompleteCount} of the rows you're importing {incompleteCount === 1 ? "is" : "are"}{" "}
-                    missing status, date connected, notes, LinkedIn or company. Fill them in here, or
-                    import now and finish them later.
+                  <p className="text-sm text-pretty text-ink-2">
+                    <span className="marked">
+                      {incompleteCount} {incompleteCount === 1 ? "row is" : "rows are"} missing info
+                    </span>{" "}
+                    (highlighted). Fill it in here, or import now and finish later.
                   </p>
                 )}
               </div>
-              <label className="text-sm text-slate-600">
+              <label className="shrink-0 text-sm font-medium">
                 Date for rows without one
                 <input
                   type="date"
                   value={defaultDate}
                   onChange={(e) => setDefaultDate(e.target.value || todayIso())}
-                  className="ml-2 rounded border border-slate-200 px-2 py-1 text-sm"
+                  className="input py-2 text-sm"
                 />
               </label>
             </div>
 
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-slate-500">
+                <thead className="border-b border-line bg-sunken/50 text-xs text-ink-3">
                   <tr>
-                    <th className="px-2 py-2 font-medium">
+                    <th className="py-2.5 pr-2 pl-5 font-medium">
                       <input
                         type="checkbox"
                         aria-label="Include all rows"
@@ -299,17 +292,18 @@ export function ImportConnectionsPage() {
                         onChange={(e) =>
                           setRows((current) => current.map((r) => ({ ...r, include: e.target.checked })))
                         }
+                        className="checkbox"
                       />
                     </th>
-                    <th className="px-2 py-2 font-medium">Row</th>
+                    <th className="px-2 py-2.5 font-medium">Row</th>
                     {TEXT_COLUMNS.map((c) => (
-                      <th key={c.key} className="px-2 py-2 font-medium">
+                      <th key={c.key} className="px-2 py-2.5 font-medium whitespace-nowrap">
                         {c.label}
                       </th>
                     ))}
-                    <th className="px-2 py-2 font-medium">Status</th>
-                    <th className="px-2 py-2 font-medium">Date connected</th>
-                    <th className="px-2 py-2 font-medium">Notes</th>
+                    <th className="px-2 py-2.5 font-medium">Status</th>
+                    <th className="px-2 py-2.5 font-medium whitespace-nowrap">Date connected</th>
+                    <th className="py-2.5 pr-5 pl-2 font-medium">Notes</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -326,26 +320,100 @@ export function ImportConnectionsPage() {
             </div>
           </section>
 
-          <div className="flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={reset}
-              className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Start over
-            </button>
-            <button
-              type="button"
-              onClick={handleCommit}
-              disabled={busy || selectedCount === 0}
-              className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
-            >
-              {busy ? "Importing…" : `Import ${selectedCount} connection${selectedCount === 1 ? "" : "s"}`}
-            </button>
+          {/* Sticky so the main action is reachable from anywhere in a long sheet. */}
+          <div className="sticky bottom-20 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/95 p-3 pl-5 shadow-[0_8px_30px_-12px_rgb(0_0_0/0.25)] backdrop-blur lg:bottom-6">
+            <p className="text-sm text-ink-2">
+              <span className="font-medium text-ink tabular-nums">{selectedCount}</span> of{" "}
+              {rows.length} selected
+            </p>
+            <div className="flex gap-2">
+              <button type="button" onClick={reset} className="btn btn-ghost">
+                Start over
+              </button>
+              <button
+                type="button"
+                onClick={handleCommit}
+                disabled={busy || selectedCount === 0}
+                className="btn btn-primary"
+              >
+                {busy ? "Importing…" : `Import ${plural(selectedCount, "person", "people")}`}
+              </button>
+            </div>
           </div>
         </>
       )}
     </div>
+  );
+}
+
+const STEPS = ["Upload", "Check", "Done"];
+
+function Steps({ current }: { current: number }) {
+  return (
+    <ol className="flex items-center gap-2 text-sm">
+      {STEPS.map((label, i) => {
+        const n = i + 1;
+        const state = n < current ? "done" : n === current ? "current" : "todo";
+        return (
+          <li key={label} className="flex items-center gap-2" aria-current={state === "current" ? "step" : undefined}>
+            {i > 0 && (
+              <span aria-hidden="true" className={`h-px w-6 sm:w-10 ${n <= current ? "bg-accent" : "bg-line-strong"}`} />
+            )}
+            <span
+              className={`flex size-6 items-center justify-center rounded-full text-xs font-medium ${
+                state === "todo" ? "border border-line-strong text-ink-3" : "bg-accent text-on-accent"
+              }`}
+            >
+              {state === "done" ? <Icon name="check" className="size-3.5" /> : n}
+            </span>
+            <span className={state === "todo" ? "text-ink-3" : "font-medium"}>{label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function DropZone({ busy, onFile }: { busy: boolean; onFile: (file: File | undefined) => void }) {
+  const [over, setOver] = useState(false);
+
+  return (
+    <label
+      onDragOver={(e) => {
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        if (!busy) onFile(e.dataTransfer.files[0]);
+      }}
+      className={`flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed px-6 py-16 text-center transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent ${
+        over ? "border-accent bg-accent-soft" : "border-line-strong hover:border-ink-3 hover:bg-sunken/50"
+      }`}
+    >
+      <span
+        className={`flex size-12 items-center justify-center rounded-full transition-colors ${
+          over ? "bg-accent text-on-accent" : "bg-sunken text-ink-2"
+        }`}
+      >
+        <Icon name="sheet" className="size-5" />
+      </span>
+      <span className="mt-4 font-display text-lg font-medium">
+        {busy ? "Reading your sheet…" : over ? "Drop it here" : "Drop a spreadsheet here"}
+      </span>
+      <span className="mt-1 text-sm text-ink-2">
+        or <span className="link">choose a file</span>. CSV or Excel, up to 5 MB and 1,000 rows.
+      </span>
+      <input
+        type="file"
+        accept=".csv,.xlsx"
+        className="sr-only"
+        disabled={busy}
+        onChange={(e) => onFile(e.target.files?.[0])}
+      />
+    </label>
   );
 }
 
@@ -358,7 +426,7 @@ function PreviewRow({
   defaultDate: string;
   onChange: (changes: Partial<EditableRow>) => void;
 }) {
-  const tint = hasError(row) ? "bg-red-50" : row.duplicate_of ? "bg-slate-50 text-slate-400" : "";
+  const tint = hasError(row) ? "bg-danger-soft/60" : row.duplicate_of ? "bg-sunken/70 text-ink-3" : "";
   const missing = rowMissing(row);
   const notes = [
     ...(row.duplicate_of ? [{ level: "duplicate", message: `Duplicate: ${row.duplicate_of}` }] : []),
@@ -367,16 +435,17 @@ function PreviewRow({
 
   return (
     <>
-      <tr className={`border-t border-slate-100 align-top ${tint}`}>
-        <td className="px-2 py-2">
+      <tr className={`border-t border-line align-top ${tint}`}>
+        <td className="py-2.5 pr-2 pl-5">
           <input
             type="checkbox"
             aria-label={`Include row ${row.row_number}`}
             checked={row.include}
             onChange={(e) => onChange({ include: e.target.checked })}
+            className="checkbox mt-2"
           />
         </td>
-        <td className="px-2 py-2 text-slate-500">{row.row_number}</td>
+        <td className="px-2 py-2.5 pt-4 text-xs text-ink-3 tabular-nums">{row.row_number}</td>
         {TEXT_COLUMNS.map((c) => (
           <td key={c.key} className="px-2 py-2">
             <input
@@ -386,7 +455,7 @@ function PreviewRow({
             />
           </td>
         ))}
-        <td className="px-2 py-2">
+        <td className="px-2 py-2.5">
           <select
             value={row.status}
             onChange={(e) => onChange({ status: e.target.value as ConnectionStatus })}
@@ -398,17 +467,17 @@ function PreviewRow({
             <option value="connected">Connected</option>
           </select>
         </td>
-        <td className="px-2 py-2">
+        <td className="px-2 py-2.5">
           {/* Empty means the default date, which isn't recorded as contact. */}
           <input
             type="date"
             value={row.connected_at ?? ""}
             title={row.connected_at ? undefined : `Uses default date (${defaultDate})`}
             onChange={(e) => onChange({ connected_at: e.target.value || null })}
-            className={`${cellClass(missing.has("connected_at"))} ${row.connected_at ? "" : "text-slate-400"}`}
+            className={`${cellClass(missing.has("connected_at"))} ${row.connected_at ? "" : "text-ink-3"}`}
           />
         </td>
-        <td className="px-2 py-2">
+        <td className="py-2.5 pr-5 pl-2">
           <textarea
             value={row.notes_summary ?? ""}
             rows={2}
@@ -420,17 +489,17 @@ function PreviewRow({
       {notes.length > 0 && (
         <tr className={tint}>
           <td />
-          <td colSpan={11} className="px-2 pb-2">
+          <td colSpan={11} className="px-2 pb-3">
             <ul className="space-y-0.5 text-xs">
               {notes.map((n, i) => (
                 <li
                   key={i}
                   className={
                     n.level === "error"
-                      ? "text-red-700"
+                      ? "text-danger"
                       : n.level === "warning"
-                        ? "text-amber-700"
-                        : "text-slate-500"
+                        ? "text-mark-ink"
+                        : "text-ink-3"
                   }
                 >
                   {n.message}
@@ -446,46 +515,45 @@ function PreviewRow({
 
 function ImportResults({ result, onAgain }: { result: ImportResult; onAgain: () => void }) {
   const skipped = result.results.filter((r) => r.outcome !== "created");
+  const stats = [
+    { label: "imported", value: result.created, tone: "text-accent" },
+    { label: "duplicates skipped", value: result.duplicates, tone: "text-ink" },
+    { label: "failed", value: result.failed, tone: result.failed ? "text-danger" : "text-ink" },
+  ];
 
   return (
-    <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
-      <p className="text-slate-900">
-        <span className="font-semibold">{result.created}</span> imported ·{" "}
-        <span className="font-semibold">{result.duplicates}</span> skipped as duplicates ·{" "}
-        <span className="font-semibold">{result.failed}</span> failed
-      </p>
+    <section className="card animate-rise overflow-hidden">
+      <dl className="grid grid-cols-3 divide-x divide-line border-b border-line">
+        {stats.map((s) => (
+          <div key={s.label} className="px-5 py-6 sm:px-6">
+            <dd className={`font-display text-4xl font-medium tabular-nums ${s.tone}`}>{s.value}</dd>
+            <dt className="mt-1 text-sm text-ink-2">{s.label}</dt>
+          </div>
+        ))}
+      </dl>
       {skipped.length > 0 && (
-        <ul className="space-y-1 text-sm">
+        <ul className="max-h-64 space-y-1 overflow-y-auto border-b border-line px-5 py-4 text-sm sm:px-6">
           {skipped.map((r) => (
-            <li key={r.row_number} className={r.outcome === "failed" ? "text-red-700" : "text-slate-500"}>
-              Row {r.row_number}: {r.message}
+            <li key={r.row_number} className={r.outcome === "failed" ? "text-danger" : "text-ink-3"}>
+              <span className="tabular-nums">Row {r.row_number}</span>: {r.message}
             </li>
           ))}
         </ul>
       )}
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap gap-2 p-5 sm:p-6">
         {result.created > 0 && (
-          <Link
-            to="/connections/review"
-            className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
-          >
-            Fill in missing info now
+          <Link to="/connections/review" className="btn btn-primary">
+            Fill in missing info
+            <Icon name="forward" />
           </Link>
         )}
-        <Link
-          to="/connections"
-          className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-        >
-          View connections
+        <Link to="/connections" className="btn btn-secondary">
+          View people
         </Link>
-        <button
-          type="button"
-          onClick={onAgain}
-          className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-        >
+        <button type="button" onClick={onAgain} className="btn btn-ghost">
           Import another file
         </button>
       </div>
-    </div>
+    </section>
   );
 }

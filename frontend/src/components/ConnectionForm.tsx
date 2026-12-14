@@ -1,15 +1,21 @@
 import { useState, type FormEvent } from "react";
 import { todayIso } from "../lib/utils";
 import type { ConnectionCreate, ConnectionStatus } from "../types";
+import { Icon } from "./Icon";
+import { StatusDot } from "./StatusBadge";
+import { Alert, Choice } from "./ui";
 
 interface ConnectionFormProps {
   initial?: ConnectionCreate;
   submitLabel: string;
   onSubmit: (data: ConnectionCreate) => Promise<void>;
   onEnrich?: (linkedinUrl: string) => Promise<Partial<ConnectionCreate>>;
+  onCancel?: () => void;
 }
 
-const STATUS_OPTIONS: { value: ConnectionStatus; label: string }[] = [
+type ChoosableStatus = Exclude<ConnectionStatus, "unknown">;
+
+const STATUS_OPTIONS: { value: ChoosableStatus; label: string }[] = [
   { value: "not_connected", label: "Not connected" },
   { value: "pending", label: "Pending" },
   { value: "connected", label: "Connected" },
@@ -20,6 +26,7 @@ export function ConnectionForm({
   submitLabel,
   onSubmit,
   onEnrich,
+  onCancel,
 }: ConnectionFormProps) {
   const [form, setForm] = useState<ConnectionCreate>({
     status: "not_connected",
@@ -49,8 +56,8 @@ export function ConnectionForm({
       }));
       setEnrichMessage(
         enriched.job_title
-          ? "Profile enriched from LinkedIn."
-          : "Name inferred from LinkedIn URL. Add more details manually.",
+          ? "Filled in from LinkedIn. Check it over below."
+          : "We took the name from the URL. Add the rest below.",
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Enrichment failed");
@@ -72,46 +79,66 @@ export function ConnectionForm({
     }
   };
 
+  const setStatus = (status: ChoosableStatus) =>
+    setForm((prev) => ({
+      ...prev,
+      status,
+      // Most people add someone the day they connect; editable below.
+      connected_on: status === "connected" && !prev.connected_on ? todayIso() : prev.connected_on,
+    }));
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form onSubmit={handleSubmit} className="space-y-8">
       {onEnrich && (
-        <div className="rounded-xl border border-brand-200 bg-brand-50 p-4">
-          <label className="block text-sm font-medium text-brand-900">
-            LinkedIn URL
+        <div className="rounded-2xl bg-sunken p-5">
+          <label htmlFor="enrich-url" className="label flex items-center gap-2">
+            <Icon name="sparkle" className="size-4 text-accent" />
+            Start from a LinkedIn profile
           </label>
-          <p className="mt-1 text-sm text-brand-700">
-            Paste a profile URL to auto-fill name and job details.
-          </p>
+          <p className="hint">Paste their profile link and we'll fill in what we can.</p>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row">
             <input
+              id="enrich-url"
               type="url"
               value={linkedinInput}
               onChange={(e) => setLinkedinInput(e.target.value)}
-              placeholder="https://www.linkedin.com/in/jane-doe"
-              className="flex-1 rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void handleEnrich();
+                }
+              }}
+              placeholder="linkedin.com/in/jane-doe"
+              className="input mt-0 flex-1"
             />
             <button
               type="button"
               onClick={() => void handleEnrich()}
               disabled={enriching || !linkedinInput.trim()}
-              className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+              className="btn btn-secondary"
             >
-              {enriching ? "Filling…" : "Auto-fill"}
+              {enriching ? "Filling in…" : "Fill in"}
             </button>
           </div>
           {enrichMessage && (
-            <p className="mt-2 text-sm text-brand-700">{enrichMessage}</p>
+            <p role="status" className="mt-3 flex items-center gap-1.5 text-sm text-accent">
+              <Icon name="check" className="size-4" />
+              {enrichMessage}
+            </p>
           )}
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="First name" value={form.first_name ?? ""} onChange={(v) => update("first_name", v)} />
-        <Field label="Last name" value={form.last_name ?? ""} onChange={(v) => update("last_name", v)} />
-        <Field label="Email" type="email" value={form.email ?? ""} onChange={(v) => update("email", v)} />
-        <Field label="Phone" value={form.phone_number ?? ""} onChange={(v) => update("phone_number", v)} />
+      <FormSection title="Who they are">
+        <Field label="First name" autoComplete="off" value={form.first_name ?? ""} onChange={(v) => update("first_name", v)} />
+        <Field label="Last name" autoComplete="off" value={form.last_name ?? ""} onChange={(v) => update("last_name", v)} />
         <Field label="Job title" value={form.job_title ?? ""} onChange={(v) => update("job_title", v)} />
         <Field label="Company" value={form.company ?? ""} onChange={(v) => update("company", v)} />
+      </FormSection>
+
+      <FormSection title="How to reach them">
+        <Field label="Email" type="email" value={form.email ?? ""} onChange={(v) => update("email", v)} />
+        <Field label="Phone" type="tel" value={form.phone_number ?? ""} onChange={(v) => update("phone_number", v)} />
         <Field
           label="LinkedIn URL"
           type="url"
@@ -119,76 +146,87 @@ export function ConnectionForm({
           onChange={(v) => update("linkedin_url", v)}
           className="sm:col-span-2"
         />
-        <Field label="How you met" value={form.source ?? ""} onChange={(v) => update("source", v)} />
-        <div>
-          <label className="block text-sm font-medium text-slate-700">Status</label>
-          <select
-            value={form.status ?? "not_connected"}
-            onChange={(e) => {
-              const status = e.target.value as ConnectionStatus;
-              setForm((prev) => ({
-                ...prev,
-                status,
-                // Most people add someone the day they connect; editable below.
-                connected_on:
-                  status === "connected" && !prev.connected_on ? todayIso() : prev.connected_on,
-              }));
-            }}
-            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200"
-          >
-            {/* Only imported connections can be unknown, and can't go back to it. */}
-            {form.status === "unknown" && (
-              <option value="unknown" disabled>
-                Unknown — choose one
-              </option>
-            )}
-            {STATUS_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-          {form.status === "connected" && (
-            <p className="mt-1 text-xs text-slate-500">
-              Setting status to Connected schedules a 6-month follow-up reminder.
-            </p>
-          )}
+      </FormSection>
+
+      <FormSection title="Where things stand">
+        <div className="sm:col-span-2">
+          <Choice
+            name="status"
+            legend="Status"
+            value={form.status === "unknown" ? "" : (form.status ?? "not_connected")}
+            onChange={setStatus}
+            options={STATUS_OPTIONS.map((o) => ({
+              value: o.value,
+              label: (
+                <>
+                  <StatusDot status={o.value} />
+                  {o.label}
+                </>
+              ),
+            }))}
+            hint={
+              // Only imported connections can be unknown, and can't go back to it.
+              form.status === "unknown"
+                ? "Your import didn't say. Pick one."
+                : form.status === "connected"
+                  ? "We'll remind you to follow up in 6 months."
+                  : undefined
+            }
+          />
         </div>
         {form.status === "connected" && (
           <Field
             label="When you connected"
             type="date"
+            max={todayIso()}
             value={form.connected_on ?? ""}
             onChange={(v) => update("connected_on", v)}
           />
         )}
-      </div>
-
-      <div>
-        <label className="block text-sm font-medium text-slate-700">Notes</label>
-        <textarea
-          value={form.notes_summary ?? ""}
-          onChange={(e) => update("notes_summary", e.target.value)}
-          rows={4}
-          placeholder="Context from your conversation, interests, topics to follow up on…"
-          className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200"
+        <Field
+          label="How you met"
+          placeholder="Conference, intro from Sam, …"
+          value={form.source ?? ""}
+          onChange={(v) => update("source", v)}
+          className={form.status === "connected" ? "" : "sm:col-span-2"}
         />
-      </div>
-
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
+        <div className="sm:col-span-2">
+          <label htmlFor="notes" className="label">
+            Notes
+          </label>
+          <textarea
+            id="notes"
+            value={form.notes_summary ?? ""}
+            onChange={(e) => update("notes_summary", e.target.value)}
+            rows={4}
+            placeholder="What you talked about, what they care about, how you could help each other…"
+            className="input resize-y"
+          />
         </div>
-      )}
+      </FormSection>
 
-      <button
-        type="submit"
-        disabled={saving}
-        className="rounded-lg bg-brand-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
-      >
-        {saving ? "Saving…" : submitLabel}
-      </button>
+      {error && <Alert>{error}</Alert>}
+
+      <div className="flex flex-wrap items-center gap-2 border-t border-line pt-6">
+        <button type="submit" disabled={saving} className="btn btn-primary">
+          {saving ? "Saving…" : submitLabel}
+        </button>
+        {onCancel && (
+          <button type="button" onClick={onCancel} className="btn btn-ghost">
+            Cancel
+          </button>
+        )}
+      </div>
     </form>
+  );
+}
+
+function FormSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section>
+      <h3 className="eyebrow mb-4">{title}</h3>
+      <div className="grid gap-x-4 gap-y-5 sm:grid-cols-2">{children}</div>
+    </section>
   );
 }
 
@@ -198,22 +236,21 @@ function Field({
   onChange,
   type = "text",
   className = "",
+  ...rest
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   type?: string;
   className?: string;
-}) {
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, "onChange" | "value">) {
+  const id = `field-${label.toLowerCase().replace(/\W+/g, "-")}`;
   return (
     <div className={className}>
-      <label className="block text-sm font-medium text-slate-700">{label}</label>
-      <input
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200"
-      />
+      <label htmlFor={id} className="label">
+        {label}
+      </label>
+      <input id={id} type={type} value={value} onChange={(e) => onChange(e.target.value)} className="input" {...rest} />
     </div>
   );
 }

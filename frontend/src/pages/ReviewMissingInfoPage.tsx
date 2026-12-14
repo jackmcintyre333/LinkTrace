@@ -1,15 +1,18 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
+import { Icon } from "../components/Icon";
 import { MissingInfoForm } from "../components/MissingInfoForm";
 import { StatusBadge } from "../components/StatusBadge";
-import { byReviewPriority, connectionName, missingSummary } from "../lib/utils";
+import { Alert, Avatar, Loading, PageHeader } from "../components/ui";
+import { byReviewPriority, connectionName, plural, roleLine } from "../lib/utils";
 import type { Connection } from "../types";
 
 /** Steps through connections with missing info, one at a time. */
 export function ReviewMissingInfoPage() {
   // The order is fixed when the page loads, so saving doesn't reshuffle it.
   const [queue, setQueue] = useState<Connection[]>([]);
+  const [total, setTotal] = useState(0);
   const [saved, setSaved] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -18,7 +21,9 @@ export function ReviewMissingInfoPage() {
     void (async () => {
       try {
         const all = await api.listConnections();
-        setQueue(all.filter((c) => c.missing_fields.length > 0).sort(byReviewPriority));
+        const incomplete = all.filter((c) => c.missing_fields.length > 0).sort(byReviewPriority);
+        setQueue(incomplete);
+        setTotal(incomplete.length);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load connections");
       } finally {
@@ -27,15 +32,8 @@ export function ReviewMissingInfoPage() {
     })();
   }, []);
 
-  if (loading) {
-    return <p className="text-slate-500">Loading…</p>;
-  }
-
-  if (error) {
-    return (
-      <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-700">{error}</div>
-    );
-  }
+  if (loading) return <Loading label="Loading walkthrough" rows={1} />;
+  if (error) return <Alert>{error}</Alert>;
 
   const current = queue[0];
 
@@ -47,102 +45,116 @@ export function ReviewMissingInfoPage() {
   };
   const skip = () => setQueue((q) => [...q.slice(1), q[0]]);
 
+  const done = total - queue.length;
+  const pct = total ? Math.round((done / total) * 100) : 100;
+
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <div>
-        <Link to="/connections" className="text-sm text-slate-500 hover:text-slate-700">
-          ← Back to connections
-        </Link>
-        <h1 className="mt-2 text-2xl font-bold text-slate-900">Fill in missing info</h1>
-        <p className="mt-1 text-slate-500">
-          Only what's missing is shown. Fill in what you know and skip the rest; you can come back
-          any time.
-        </p>
-      </div>
+    <div className="mx-auto max-w-xl space-y-8">
+      <PageHeader
+        back={{ to: "/connections", label: "People" }}
+        title="Fill in the gaps"
+        description="Only what's missing is asked. Fill in what you know, skip the rest, and come back any time."
+      />
 
       {!current ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-6 py-10 text-center">
-          <p className="text-lg font-semibold text-emerald-900">
+        <div className="card animate-rise px-6 py-12 text-center">
+          <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-accent-soft text-accent">
+            <Icon name="check" className="size-6" />
+          </span>
+          <p className="mt-5 font-display text-2xl font-medium">
             {saved > 0 ? "All caught up" : "Nothing is missing"}
           </p>
-          <p className="mt-1 text-sm text-emerald-800">
+          <p className="mt-1.5 text-ink-2">
             {saved > 0
-              ? `You updated ${saved} connection${saved === 1 ? "" : "s"}.`
-              : "Every connection has the info it needs."}
+              ? `You filled in ${plural(saved, "profile")}. Nicely done.`
+              : "Every person has what they need."}
           </p>
-          <Link
-            to="/connections"
-            className="mt-4 inline-block rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
-          >
-            View connections
+          <Link to="/connections" className="btn btn-primary mt-6">
+            Back to people
           </Link>
         </div>
       ) : (
         <>
-          <p className="text-sm text-slate-500">
-            {queue.length} left{saved > 0 && ` · ${saved} updated`}
-          </p>
+          <div>
+            <div className="mb-2 flex items-baseline justify-between text-sm">
+              <span className="font-medium">
+                {done + 1} <span className="font-normal text-ink-3">of {total}</span>
+              </span>
+              {saved > 0 && <span className="text-ink-3">{saved} saved</span>}
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Walkthrough progress"
+              aria-valuenow={pct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="h-1 overflow-hidden rounded-full bg-line"
+            >
+              <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${pct}%` }} />
+            </div>
+          </div>
 
-          <section className="space-y-5 rounded-xl border border-slate-200 bg-white p-6">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-xl font-semibold text-slate-900">
-                    {connectionName(current.first_name, current.last_name)}
-                  </h2>
-                  <StatusBadge status={current.status} />
-                </div>
-                <p className="text-sm text-slate-500">
-                  {[current.job_title, current.company].filter(Boolean).join(" at ") || "No role on file"}
+          {/* Keyed so each person slides in fresh. */}
+          <section key={current.id} className="card animate-rise overflow-hidden">
+            <div className="flex items-start gap-4 border-b border-line p-5 sm:p-6">
+              <Avatar first={current.first_name} last={current.last_name} seed={current.id} size="lg" />
+              <div className="min-w-0 flex-1 pt-0.5">
+                <h2 className="font-display text-2xl leading-tight font-medium">
+                  {connectionName(current.first_name, current.last_name)}
+                </h2>
+                <p className="text-sm text-ink-2">
+                  {roleLine(current.job_title, current.company) || "No role on file"}
                 </p>
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <StatusBadge status={current.status} />
+                  <Link to={`/connections/${current.id}`} className="link text-[13px]">
+                    Full profile
+                  </Link>
+                </div>
               </div>
-              <Link
-                to={`/connections/${current.id}`}
-                className="text-sm font-medium text-brand-600 hover:text-brand-700"
-              >
-                Open full profile
-              </Link>
             </div>
 
             {/* What's already known, to help place the person. */}
             {(current.notes_summary || current.linkedin_url || current.email) && (
-              <div className="space-y-1 rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-600">
+              <div className="space-y-1.5 border-b border-line bg-sunken/50 px-5 py-4 text-sm text-ink-2 sm:px-6">
                 {current.notes_summary && (
                   <p className="line-clamp-3 whitespace-pre-wrap">{current.notes_summary}</p>
                 )}
-                {current.linkedin_url && (
-                  <a
-                    href={current.linkedin_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-brand-600 hover:underline"
-                  >
-                    LinkedIn profile
-                  </a>
-                )}
-                {current.email && <p>{current.email}</p>}
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
+                  {current.linkedin_url && (
+                    <a
+                      href={current.linkedin_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 hover:text-accent"
+                    >
+                      <Icon name="linkedin" className="size-3.5" />
+                      LinkedIn
+                    </a>
+                  )}
+                  {current.email && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <Icon name="mail" className="size-3.5" />
+                      {current.email}
+                    </span>
+                  )}
+                </div>
               </div>
             )}
 
-            <p className="text-sm font-medium text-amber-800">
-              Missing: {missingSummary(current.missing_fields)}
-            </p>
-
-            <MissingInfoForm
-              key={current.id}
-              connection={current}
-              submitLabel="Save & next"
-              onSaved={next}
-              actions={
-                <button
-                  type="button"
-                  onClick={skip}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Skip
-                </button>
-              }
-            />
+            <div className="p-5 sm:p-6">
+              <MissingInfoForm
+                key={current.id}
+                connection={current}
+                submitLabel="Save & next"
+                onSaved={next}
+                actions={
+                  <button type="button" onClick={skip} className="btn btn-ghost">
+                    Skip for now
+                  </button>
+                }
+              />
+            </div>
           </section>
         </>
       )}

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { InteractionCreate, LoggableInteractionType } from "../types";
+import { Alert, Choice } from "./ui";
 
 const INTERACTION_TYPES: { value: LoggableInteractionType; label: string }[] = [
   { value: "outreach", label: "Outreach" },
@@ -24,12 +25,14 @@ interface InteractionFormProps {
   onSubmit: (data: InteractionCreate) => Promise<void>;
 }
 
+const EMPTY: InteractionCreate = {
+  interaction_type: "outreach",
+  direction: "outbound",
+  set_connection_followup: true,
+};
+
 export function InteractionForm({ onSubmit }: InteractionFormProps) {
-  const [form, setForm] = useState<InteractionCreate>({
-    interaction_type: "outreach",
-    direction: "outbound",
-    set_connection_followup: true,
-  });
+  const [form, setForm] = useState<InteractionCreate>(EMPTY);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,11 +42,7 @@ export function InteractionForm({ onSubmit }: InteractionFormProps) {
     setError(null);
     try {
       await onSubmit(form);
-      setForm({
-        interaction_type: "outreach",
-        direction: "outbound",
-        set_connection_followup: true,
-      });
+      setForm(EMPTY);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to log interaction");
     } finally {
@@ -52,90 +51,63 @@ export function InteractionForm({ onSubmit }: InteractionFormProps) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
-      <h3 className="text-base font-semibold text-slate-900">Log interaction</h3>
+    <form onSubmit={handleSubmit} className="space-y-5">
+      <Choice
+        name="interaction-type"
+        compact
+        legend="What happened?"
+        value={form.interaction_type}
+        options={INTERACTION_TYPES}
+        onChange={(interaction_type) => setForm((prev) => ({ ...prev, interaction_type }))}
+      />
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label className="block text-sm font-medium text-slate-700">Type</label>
-          <select
-            value={form.interaction_type}
-            onChange={(e) =>
-              setForm((prev) => ({
-                ...prev,
-                interaction_type: e.target.value as LoggableInteractionType,
-              }))
-            }
-            className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-          >
-            {INTERACTION_TYPES.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-slate-700">
-            Outreach method
-          </label>
-          <input
-            list="outreach-methods"
-            value={form.outreach_method ?? ""}
-            onChange={(e) =>
-              setForm((prev) => ({ ...prev, outreach_method: e.target.value }))
-            }
-            placeholder="e.g. LinkedIn"
-            className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-          />
-          <datalist id="outreach-methods">
-            {OUTREACH_METHODS.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-        </div>
+      <div>
+        <label htmlFor="outreach-method" className="label">
+          Via <span className="font-normal text-ink-3">(optional)</span>
+        </label>
+        <input
+          id="outreach-method"
+          list="outreach-methods"
+          value={form.outreach_method ?? ""}
+          onChange={(e) => setForm((prev) => ({ ...prev, outreach_method: e.target.value }))}
+          placeholder="LinkedIn, coffee, a mutual friend…"
+          className="input"
+        />
+        <datalist id="outreach-methods">
+          {OUTREACH_METHODS.map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-slate-700">Notes</label>
+        <label htmlFor="interaction-notes" className="label">
+          Notes
+        </label>
         <textarea
+          id="interaction-notes"
           value={form.message ?? ""}
-          onChange={(e) =>
-            setForm((prev) => ({ ...prev, message: e.target.value }))
-          }
+          onChange={(e) => setForm((prev) => ({ ...prev, message: e.target.value }))}
           rows={3}
-          placeholder="What did you discuss? Any follow-up items?"
-          className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+          placeholder="What did you talk about? Anything to follow up on?"
+          className="input resize-y"
         />
       </div>
 
-      <label className="flex items-center gap-2 text-sm text-slate-600">
+      <label className="flex cursor-pointer items-start gap-2.5 text-sm text-ink-2">
         <input
           type="checkbox"
           checked={form.set_connection_followup ?? true}
-          onChange={(e) =>
-            setForm((prev) => ({
-              ...prev,
-              set_connection_followup: e.target.checked,
-            }))
-          }
-          className="rounded border-slate-300"
+          onChange={(e) => setForm((prev) => ({ ...prev, set_connection_followup: e.target.checked }))}
+          className="checkbox mt-0.5"
         />
-        Mark as connected and schedule 6-month follow-up
+        Mark as connected and remind me again in 6 months
       </label>
 
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {error}
-        </div>
-      )}
+      {error && <Alert>{error}</Alert>}
 
-      <button
-        type="submit"
-        disabled={saving}
-        className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
-      >
-        {saving ? "Saving…" : "Log interaction"}
+      <button type="submit" disabled={saving} className="btn btn-primary w-full">
+        {saving ? "Saving…" : "Add to timeline"}
       </button>
     </form>
   );
