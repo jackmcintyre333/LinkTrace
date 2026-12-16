@@ -23,7 +23,7 @@ Backend-first personal networking CRM. Track connections, interaction history, f
  │  │ hadolint │   │ ingress               │   └─────────────┬──────────────┘      │  │
  │  └──────────┘   └───────────────────────┘                 │                     │  │
  │                                       ┌───────────────────┴───────────┐         │  │
- │                                       ▼ (PRs)                         ▼ (main,  │  │
+ │                      (ENABLE_PREVIEW) ▼                               ▼ (main,  │  │
  │                         ┌──────────────────────────┐   feat/fix commits only)   │  │
  │                         │ preview env: k3d + public│   ┌────────────────────┐   │  │
  │                         │ tunnel, link posted on PR│   │ release: tag       │   │  │
@@ -264,6 +264,7 @@ Services:
 | Service | Purpose |
 |---------|---------|
 | `db` | Postgres 16 |
+| `redis` | Redis 7 for rate limits and the enrichment cache; in memory only, no host port (see [Redis](#redis)) |
 | `api` | FastAPI app (runs migrations on startup) |
 | `frontend` | React app (nginx on port 5173 → container port 80) |
 | `reminder-worker` | Sends follow-up reminder emails every 15 minutes (see [Reminder emails](#reminder-emails)) |
@@ -328,7 +329,7 @@ Layout (Kustomize, which Argo CD reads natively):
 | Path | Purpose |
 |------|---------|
 | `k8s/base/` | api + frontend Deployments/Services, an Ingress, the api HPA (1–3 replicas at 70% CPU), the reminder CronJob and the `migrate` Job. Environment-agnostic. |
-| `k8s/overlays/local/` | k3d: `linktrace` namespace, in-cluster Postgres, locally built `:dev` images, dev secrets. |
+| `k8s/overlays/local/` | k3d: `linktrace` namespace, in-cluster Postgres and Redis, locally built `:dev` images, dev secrets. |
 | `k8s/k3d-cluster.yaml` | Cluster definition (maps host 8080 to the Traefik ingress). |
 
 The ingress sends everything to the frontend, and nginx proxies `/api/` to the
@@ -355,7 +356,7 @@ kubectl kustomize k8s/overlays/local   # render what would be applied
 
 ```
 lint ─► docker-build-and-test ─► build-arm64 ─► manifest ─┬─► release ─► promote (main, needs approval)
-                                                          └─► preview
+                                                          └─► preview (only if ENABLE_PREVIEW is true)
 ```
 
 ### 0. Lint (`lint`)
@@ -401,6 +402,11 @@ arm64 runner, smoke-checks it and pushes `…-arm64`; `manifest` joins them so
 every tag in the table above is a multi-arch image.
 
 ### 2. Preview link (`preview`)
+
+**Off by default.** The job runs only when the `ENABLE_PREVIEW` repository (or
+organization) variable is `true`: **Settings → Secrets and variables → Actions →
+Variables**, or `gh variable set ENABLE_PREVIEW --body true`. Fork and Dependabot
+PRs never get a preview.
 
 The preview job pulls the images it just pushed, deploys them to a k3d cluster
 on the runner (with a random `SECRET_KEY` in place of the dev one), seeds the
@@ -495,6 +501,7 @@ For the full stack in Docker (production build + nginx), use `docker compose up 
 | Fill in missing info, one connection at a time | `/connections/review` (dashboard card, **Needs info** filter, after an import) |
 | Edit profile, status, notes | `/connections/{id}` |
 | Log outreach & schedule follow-up | Connection detail sidebar |
+| Reminder email opt-in / opt-out | `/settings`; email links land on `/notifications/confirm` and `/notifications/unsubscribe` |
 | 6-month reminder scheduling | Automatic when status → connected or interaction logged |
 
 ## API overview
@@ -885,8 +892,10 @@ a real environment should use a managed Redis and only change `REDIS_URL`.
 
 In order, and only when measurements say so:
 
-1. **More API replicas.** Rate limits already work across them. Move
-   migrations into a one-off Job first (see [k8s/base/api.yaml](k8s/base/api.yaml)).
+1. **More API replicas.** Rate limits already work across them, and migrations
+   already run in a one-off Job ([k8s/base/migrate-job.yaml](k8s/base/migrate-job.yaml)),
+   so the HPA in [k8s/base/api-hpa.yaml](k8s/base/api-hpa.yaml) just needs a
+   higher `maxReplicas` (and a bigger node).
 2. **Connection pooling** (PgBouncer or RDS Proxy), so many API pods don't
    exhaust Postgres connections.
 3. **A read replica** for heavy read endpoints.
