@@ -3,7 +3,6 @@ from datetime import UTC, datetime, timedelta
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from app.models.enums import ConnectionStatus, InteractionType
 
 
 def test_healthcheck(tmp_path):
@@ -171,13 +170,9 @@ def _history(client, auth_headers, connection_id):
 
 
 def test_status_edits_are_recorded_with_their_followup(client, auth_headers):
-    connection = client.post(
-        "/connections", headers=auth_headers, json={"first_name": "Ria"}
-    ).json()
+    connection = client.post("/connections", headers=auth_headers, json={"first_name": "Ria"}).json()
 
-    updated = client.put(
-        f"/connections/{connection['id']}", headers=auth_headers, json={"status": "connected"}
-    ).json()
+    updated = client.put(f"/connections/{connection['id']}", headers=auth_headers, json={"status": "connected"}).json()
 
     latest = _history(client, auth_headers, connection["id"])[0]
     assert latest["interaction_type"] == "status_change"
@@ -189,12 +184,8 @@ def test_non_status_edits_add_no_history(client, auth_headers):
     connection = client.post(
         "/connections", headers=auth_headers, json={"first_name": "Lee", "status": "pending"}
     ).json()
-    client.put(
-        f"/connections/{connection['id']}", headers=auth_headers, json={"company": "Acme"}
-    )
-    client.put(
-        f"/connections/{connection['id']}", headers=auth_headers, json={"status": "pending"}
-    )
+    client.put(f"/connections/{connection['id']}", headers=auth_headers, json={"company": "Acme"})
+    client.put(f"/connections/{connection['id']}", headers=auth_headers, json={"status": "pending"})
     assert len(_history(client, auth_headers, connection["id"])) == 1
 
 
@@ -235,9 +226,7 @@ def test_interaction_with_already_connected_person_has_no_status_move(client, au
 
 
 def test_status_change_cannot_be_logged_by_client(client, auth_headers):
-    connection = client.post(
-        "/connections", headers=auth_headers, json={"first_name": "Sam"}
-    ).json()
+    connection = client.post("/connections", headers=auth_headers, json={"first_name": "Sam"}).json()
     response = client.post(
         f"/connections/{connection['id']}/interactions",
         headers=auth_headers,

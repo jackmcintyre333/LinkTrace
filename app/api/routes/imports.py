@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException, UploadFile, status
 
+from app import analytics
 from app.api.deps import CurrentUserId, DbSession
 from app.schemas.spreadsheet_import import (
     ImportCommitRequest,
@@ -38,9 +39,7 @@ def remap_import(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Mapping must have one entry per header, and one row number per row.",
         )
-    return import_service.remap(
-        db, user_id, payload.headers, payload.cells, payload.row_numbers, payload.mapping
-    )
+    return import_service.remap(db, user_id, payload.headers, payload.cells, payload.row_numbers, payload.mapping)
 
 
 @router.post("", response_model=ImportCommitResponse)
@@ -49,4 +48,12 @@ def commit_import(
     db: DbSession,
     user_id: CurrentUserId,
 ) -> ImportCommitResponse:
-    return import_service.commit_import(db, user_id, payload.rows, payload.default_date)
+    result = import_service.commit_import(db, user_id, payload.rows, payload.default_date)
+    analytics.emit(
+        "spreadsheet_imported",
+        user_id=user_id,
+        created=result.created,
+        duplicates=result.duplicates,
+        failed=result.failed,
+    )
+    return result

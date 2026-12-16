@@ -1,0 +1,8 @@
+# Python lint and format settings (CI: the lint job runs `ruff check` and
+# `ruff format --check`).
+line-length = 120
+target-version = "py312"
+
+[lint.per-file-ignores]
+# Helper scripts put the repo root on sys.path before importing app.
+"scripts/*" = ["E402"]

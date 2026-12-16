@@ -90,8 +90,7 @@ class Connection(Base, TimestampMixin):
         ),
         # A person must have at least one human-readable identifier.
         CheckConstraint(
-            "first_name IS NOT NULL OR last_name IS NOT NULL "
-            "OR email IS NOT NULL OR linkedin_url IS NOT NULL",
+            "first_name IS NOT NULL OR last_name IS NOT NULL OR email IS NOT NULL OR linkedin_url IS NOT NULL",
             name="ck_connections_identifiable",
         ),
         # Target for the composite FK on interactions, which is what stops an

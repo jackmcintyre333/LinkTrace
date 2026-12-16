@@ -1,0 +1,4 @@
+ignored:
+  # Debian rotates package versions in its archive, so pinned apt versions
+  # break rebuilds; the base image tag is pinned instead.
+  - DL3008

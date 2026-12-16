@@ -37,9 +37,7 @@ def upgrade() -> None:
     op.add_column("interactions", sa.Column("status_to", sa.String(length=50), nullable=True))
 
     op.drop_constraint("ck_interactions_type", "interactions", type_="check")
-    op.create_check_constraint(
-        "ck_interactions_type", "interactions", _in_list("interaction_type", NEW_TYPES)
-    )
+    op.create_check_constraint("ck_interactions_type", "interactions", _in_list("interaction_type", NEW_TYPES))
     op.create_check_constraint(
         "ck_interactions_status_from",
         "interactions",
@@ -53,8 +51,7 @@ def upgrade() -> None:
     op.create_check_constraint(
         "ck_interactions_status_transition",
         "interactions",
-        "(status_from IS NULL OR status_to IS NOT NULL) "
-        "AND (status_from IS NULL OR status_from <> status_to)",
+        "(status_from IS NULL OR status_to IS NOT NULL) AND (status_from IS NULL OR status_from <> status_to)",
     )
     op.create_check_constraint(
         "ck_interactions_status_change_has_target",
@@ -95,9 +92,7 @@ def downgrade() -> None:
     # Pure status_change rows cannot exist under the old type list. Dropping
     # them loses that history, which is the unavoidable cost of downgrading.
     op.execute("DELETE FROM interactions WHERE interaction_type = 'status_change'")
-    op.create_check_constraint(
-        "ck_interactions_type", "interactions", _in_list("interaction_type", OLD_TYPES)
-    )
+    op.create_check_constraint("ck_interactions_type", "interactions", _in_list("interaction_type", OLD_TYPES))
 
     op.drop_column("interactions", "status_to")
     op.drop_column("interactions", "status_from")

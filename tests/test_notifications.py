@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 from uuid import UUID
@@ -248,3 +249,15 @@ def test_unsubscribe_link_works_without_login(client, auth_headers, outbox, sess
     settings = client.get("/notifications/settings", headers=auth_headers).json()
     assert settings["email_notifications_enabled"] is False
     assert client.post("/notifications/email/unsubscribe-link", json={"token": "nope"}).status_code == 400
+
+
+def test_sent_reminder_emits_business_event(client, auth_headers, outbox, session_factory, capsys):
+    _subscribe_and_confirm(client, auth_headers, outbox)
+    _backdate_confirmation(session_factory, datetime.now(UTC) - timedelta(days=30))
+    _due_connection(client, auth_headers, datetime.now(UTC) - timedelta(hours=1))
+    capsys.readouterr()
+
+    worker.run_once(session_factory)
+
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines() if '"business_event"' in line]
+    assert [e["event"] for e in events] == ["reminder_sent"]

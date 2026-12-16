@@ -1,9 +1,9 @@
 # FastAPI backend. Expects a Secret named api-secrets (DATABASE_URL,
 # SECRET_KEY, optional REDIS_URL) to be provided by the overlay.
 #
-# docker/entrypoint.sh waits for the database and runs `alembic upgrade head`
-# before starting uvicorn, so the startup probe allows for that. With more than
-# one replica, migrations should move to a dedicated Job (Argo CD PreSync hook).
+# Migrations run in the migrate Job (migrate-job.yaml), not here, so the HPA
+# (api-hpa.yaml) can run several replicas safely. docker/entrypoint.sh still
+# waits for the database, which the startup probe allows for.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -11,7 +11,8 @@ metadata:
   labels:
     app.kubernetes.io/name: api
 spec:
-  replicas: 1
+  # No replicas field: the HPA owns the count, and a value here would fight it
+  # on every Argo CD sync.
   selector:
     matchLabels:
       app.kubernetes.io/name: api
@@ -31,12 +32,15 @@ spec:
                 name: api-config
             - secretRef:
                 name: api-secrets
+          env:
+            - name: RUN_MIGRATIONS
+              value: "false"
           startupProbe:
             httpGet:
               path: /health
               port: http
             periodSeconds: 5
-            failureThreshold: 36 # 3 minutes for DB wait + migrations
+            failureThreshold: 36 # 3 minutes for the DB wait
           readinessProbe:
             httpGet:
               path: /health

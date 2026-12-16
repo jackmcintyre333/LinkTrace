@@ -29,6 +29,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session, sessionmaker
 
+from app import analytics
 from app.config import settings
 from app.db.session import build_session_factory, create_engine_for_url
 from app.models.connection import Connection
@@ -154,6 +155,7 @@ def _deliver(db: Session, row: ReminderNotification, now: datetime) -> Notificat
     row.status = NotificationStatus.SENT.value
     row.sent_at = now
     row.last_error = None
+    analytics.emit("reminder_sent", user_id=row.user_id)
     return NotificationStatus.SENT
 
 
