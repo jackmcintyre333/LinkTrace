@@ -2,6 +2,8 @@
 
 Backend-first personal networking CRM. Track connections, interaction history, follow-up reminders, and optional LinkedIn profile enrichment.
 
+![img](LinkTrace%20Application%20Diagram.drawio.png)
+
 ## Stack
 
 - **FastAPI** — REST API with OpenAPI docs at `/docs`
