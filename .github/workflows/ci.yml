@@ -552,12 +552,18 @@ jobs:
 
       # Retagged to the :dev names the local overlay deploys, so the preview
       # runs exactly the images that were tested and pushed.
+      # The tags are multi-arch indexes, but only the amd64 layers get pulled,
+      # so `docker save` (which k3d import uses) fails on the missing arm64
+      # blobs. Re-wrapping each as a local single-platform image (same layers)
+      # gives k3d something it can export.
       - name: Pull images from registry
         run: |
-          docker pull "${API_IMAGE}:${IMAGE_TAG}"
-          docker pull "${FRONTEND_IMAGE}:${IMAGE_TAG}"
-          docker tag "${API_IMAGE}:${IMAGE_TAG}" linktrace-api:dev
-          docker tag "${FRONTEND_IMAGE}:${IMAGE_TAG}" linktrace-frontend:dev
+          docker pull --platform linux/amd64 "${API_IMAGE}:${IMAGE_TAG}"
+          docker pull --platform linux/amd64 "${FRONTEND_IMAGE}:${IMAGE_TAG}"
+          echo "FROM ${API_IMAGE}:${IMAGE_TAG}" \
+            | docker build --pull=false --provenance=false --sbom=false -t linktrace-api:dev -
+          echo "FROM ${FRONTEND_IMAGE}:${IMAGE_TAG}" \
+            | docker build --pull=false --provenance=false --sbom=false -t linktrace-frontend:dev -
 
       - name: Start k3d cluster and deploy
         run: SKIP_BUILD=1 bash scripts/k8s_local.sh up
