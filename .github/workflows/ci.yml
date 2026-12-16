@@ -505,9 +505,11 @@ jobs:
             --body "Deploys [LinkTrace v${VERSION}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/v${VERSION}) to prod. Merge to deploy; revert to roll back." \
             || echo "::notice::PR for ${branch} already exists"
 
+  # Off unless the repo/org variable ENABLE_PREVIEW is "true"
+  # (Settings > Secrets and variables > Actions > Variables).
   preview:
     needs: [docker-build-and-test, manifest]
-    if: needs.docker-build-and-test.outputs.publish == 'true'
+    if: vars.ENABLE_PREVIEW == 'true' && needs.docker-build-and-test.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 355
     permissions:
