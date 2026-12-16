@@ -302,7 +302,8 @@ jobs:
       - name: Smoke-check arm64 images
         run: |
           docker run --rm --entrypoint python "${API_IMAGE}:${IMAGE_TAG}-arm64" -c "import app.main"
-          docker run --rm "${FRONTEND_IMAGE}:${IMAGE_TAG}-arm64" nginx -t
+          # nginx -t resolves the "api" upstream, which only exists in the cluster.
+          docker run --rm --add-host api:127.0.0.1 "${FRONTEND_IMAGE}:${IMAGE_TAG}-arm64" nginx -t
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
