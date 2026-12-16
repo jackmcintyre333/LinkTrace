@@ -73,7 +73,12 @@ jobs:
         run: docker run --rm -v "$PWD:/w" -w /w ghcr.io/hadolint/hadolint:v2.12.0 hadolint Dockerfile frontend/Dockerfile
 
       - name: Workflows (actionlint + shellcheck)
-        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
+        # Release binary rather than the Docker Hub image (anonymous pull
+        # limits). Uses the runner's preinstalled shellcheck.
+        run: |
+          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz \
+            | tar xz actionlint
+          ./actionlint -color
 
       - name: Kubernetes manifests (kustomize + kubeconform)
         run: |
