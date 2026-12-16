@@ -2,7 +2,97 @@
 
 Backend-first personal networking CRM. Track connections, interaction history, follow-up reminders, and optional LinkedIn profile enrichment.
 
+## Application Diagram
+
 ![img](LinkTrace%20Application%20Diagram.drawio.png)
+
+## Release Train Diagram
+
+═══════════════════════════════════════════════════════════════════════════════════
+                        LINKTRACE RELEASE FLOW: REPO → PROD
+═══════════════════════════════════════════════════════════════════════════════════
+
+ ┌──────────────────────────── 1. LinkTrace repo (app) ───────────────────────────┐
+ │                                                                                 │
+ │  PR / merge to main                                                             │
+ │        │                                                                        │
+ │        ▼                                                                        │
+ │  ┌──────────┐   ┌───────────────────────┐   ┌────────────────────────────┐      │
+ │  │   lint   │──►│ build + test in k3d   │──►│ push images amd64 + arm64  │──────┼──┐
+ │  │ ruff, ts │   │ unit + smoke through  │   │ (multi-arch manifest)      │      │  │
+ │  │ hadolint │   │ ingress               │   └─────────────┬──────────────┘      │  │
+ │  └──────────┘   └───────────────────────┘                 │                     │  │
+ │                                       ┌───────────────────┴───────────┐         │  │
+ │                                       ▼ (PRs)                         ▼ (main,  │  │
+ │                         ┌──────────────────────────┐   feat/fix commits only)   │  │
+ │                         │ preview env: k3d + public│   ┌────────────────────┐   │  │
+ │                         │ tunnel, link posted on PR│   │ release: tag       │   │  │
+ │                         └──────────────────────────┘   │ vX.Y.Z + GH release│   │  │
+ │                                                        └─────────┬──────────┘   │  │
+ │                                                                  ▼              │  │
+ │                                                        ┌────────────────────┐   │  │
+ │                                                        │ promote: pin       │   │  │
+ │                                                        │ k8s/base?ref=vX.Y.Z│   │  │
+ │                                                        │ + image digests    │   │  │
+ │                                                        └─────────┬──────────┘   │  │
+ └──────────────────────────────────────────────────────────────────┼──────────────┘  │
+                                                    opens PR        │                 │
+ ┌──────────────────────── 2. linktrace-gitops repo ────────────────┼──────────────┐  │
+ │                                                                  ▼              │  │
+ │   ┌──────────────────────┐    ┌──────────────────────────────────────────┐      │  │
+ │   │ release PR           │───►│ CI: lint ► validate manifests ►          │      │  │
+ │   │ "deploy linktrace    │    │     check images exist (linux/arm64)     │      │  │
+ │   │  vX.Y.Z"             │    └────────────────────┬─────────────────────┘      │  │
+ │   └──────────────────────┘                         ▼                            │  │
+ │                                   ╔═════════════════════════════════╗           │  │
+ │                                   ║  YOU MERGE  =  DEPLOY           ║           │  │
+ │                                   ║  (revert the merge = rollback)  ║           │  │
+ │                                   ╚════════════════╤════════════════╝           │  │
+ └────────────────────────────────────────────────────┼────────────────────────────┘  │
+                                                      │ main branch                   │
+                                                      │ (watched by Argo CD)          │
+ ┌──────────────────────── 3. linktrace-infra repo ───┼────────────────────────────┐  │
+ │                                                    │                            │  │
+ │  PR ──► lint, tf fmt/validate/tflint/checkov       │                            │  │
+ │         ──► terraform plan (read-only OIDC role)   │                            │  │
+ │         ──► plan posted as PR comment              │                            │  │
+ │                                                    │                            │  │
+ │  merge to main ──► plan saved to S3                │                            │  │
+ │                ──► deploy (prod env, apply OIDC role)                           │  │
+ │                    terraform apply <saved plan> ───┼──────────────┐             │  │
+ │                ──► release: tag vX.Y.Z             │              │             │  │
+ │                    write tag ► SSM /linktrace/prod/ansible_ref    │             │  │
+ └────────────────────────────────────┬───────────────┼──────────────┼─────────────┘  │
+                                      │               │              │                │
+                                      │ reads ref     │              │ creates/       │
+                                      ▼               │              ▼ updates        │
+ ┌──────────────────────────── AWS us-east-2 ─────────┼──────────────────────────────┐ │
+ │   VPC · EC2 Auto Scaling Group · EBS · S3 · SSM · CloudWatch · SNS · Budgets       │ │
+ │                                                    │                               │ │
+ │   ┌──────────────────────── EC2 node (k3s) ────────┼────────────────────────────┐  │ │
+ │   │                                                ▼                            │  │ │
+ │   │  ┌──────────────────────────┐ installs ┌──────────────┐                     │  │ │
+ │   │  │ ansible-pull timer       │─────────►│   Argo CD    │ auto-sync           │  │ │
+ │   │  │ every 30 min, pulls      │ & config │ (pulls gitops│ prune + selfHeal    │  │ │
+ │   │  │ infra repo @ ansible_ref │          │  main)       │                     │  │ │
+ │   │  │ roles: baseline, k3s,    │          └──────┬───────┘                     │  │ │
+ │   │  │ cloudwatch, argocd       │                 │ sync waves                  │  │ │
+ │   │  └──────────────────────────┘                 ▼                             │  │ │
+ │   │                       ┌──────────────────────────────────────────┐          │  │ │
+ │   │                       │ wave -2: secrets (SSM) · Postgres · Redis│          │  │ │
+ │   │                       │ wave -1: migrate Job (alembic upgrade)   │          │  │ │
+ │   │                       │ wave  0: api · frontend · reminder-worker│◄─────────┼──┼─┘
+ │   │                       └──────────────────────────────────────────┘  pulls   │  │
+ │   │                                                         images by digest    │  │
+ │   └─────────────────────────────────────────────────────────────────────────────┘  │
+ └────────────────────────────────────────────────────────────────────────────────────┘
+          ▲
+          │ GHCR (ghcr.io/…/linktrace-api, linktrace-frontend) ── image source
+
+ KEY POINTS
+  • Prod app changes only when the gitops release PR is merged; images pinned by digest.
+  • Nothing pushes into the cluster: Argo CD and ansible-pull both PULL from GitHub.
+  • AWS access from CI is keyless (GitHub OIDC): read-only role for plan, apply role for deploy.
 
 ## Stack
 
