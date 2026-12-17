@@ -375,7 +375,7 @@ jobs:
       API_IMAGE: ${{ needs.docker-build-and-test.outputs.api_image }}
       FRONTEND_IMAGE: ${{ needs.docker-build-and-test.outputs.frontend_image }}
       IMAGE_TAG: ${{ needs.docker-build-and-test.outputs.image_tag }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
     steps:
       - name: Checkout
