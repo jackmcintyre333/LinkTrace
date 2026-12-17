@@ -36,7 +36,7 @@ from app.models.connection import Connection
 from app.models.enums import NotificationStatus
 from app.models.reminder_notification import ReminderNotification
 from app.models.user import User
-from app.services.email import EmailSendError, render_reminder_email, send_email
+from app.services.email import EmailSendError, email_configured, render_reminder_email, send_email
 from app.services.notification_prefs import is_subscribed, unsubscribe_token
 
 logger = logging.getLogger(__name__)
@@ -181,7 +181,13 @@ def run_once(session_factory: sessionmaker, now: datetime | None = None) -> RunR
     now = _utc(now or datetime.now(UTC))
     with session_factory() as db:
         enqueued = enqueue_due(db, now)
-        result = send_pending(db, now)
+        if email_configured():
+            result = send_pending(db, now)
+        else:
+            # Leave them pending rather than marking logged-only emails "sent":
+            # once RESEND_API_KEY is set, the next run delivers them.
+            logger.warning("RESEND_API_KEY not set: reminders stay queued and are not sent")
+            result = RunResult()
     result.enqueued = enqueued
     logger.info(
         "Reminder run: enqueued=%d sent=%d failed=%d skipped=%d",

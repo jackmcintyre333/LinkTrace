@@ -1,9 +1,14 @@
+import logging
+
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import CurrentUser, DbSession
 from app.models.user import User
 from app.schemas.notifications import NotificationSettings, SubscribeResponse, TokenRequest
 from app.services import notification_prefs
+from app.services.email import EmailSendError
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
@@ -23,7 +28,14 @@ def get_settings(current_user: CurrentUser) -> NotificationSettings:
 
 @router.post("/email/subscribe", response_model=SubscribeResponse)
 def subscribe(db: DbSession, current_user: CurrentUser) -> SubscribeResponse:
-    sent = notification_prefs.subscribe(db, current_user)
+    try:
+        sent = notification_prefs.subscribe(db, current_user)
+    except EmailSendError as exc:
+        logger.error("Confirmation email to user %s failed: %s", current_user.id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="We couldn't send the confirmation email. Please try again later.",
+        ) from exc
     return SubscribeResponse(**_settings(current_user).model_dump(), confirmation_sent=sent)
 
 

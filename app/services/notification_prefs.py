@@ -25,7 +25,9 @@ def subscribe(db: Session, user: User) -> bool:
     """Request reminder emails. Returns True if a confirmation email was sent.
 
     Already-confirmed users are left alone. Everyone else gets (another)
-    confirmation email; nothing is sent to them until they click it.
+    confirmation email; nothing is sent to them until they click it. Returns
+    False when email isn't configured (the link is only logged), and raises
+    EmailSendError when the provider rejects the email.
     """
     if is_subscribed(user):
         return False
@@ -33,8 +35,7 @@ def subscribe(db: Session, user: User) -> bool:
     user.email_notifications_confirmed_at = None
     db.commit()
     token = create_purpose_token(user.id, CONFIRM_PURPOSE, timedelta(hours=settings.email_confirm_token_hours))
-    send_email(user.email, render_confirmation_email(user, token))
-    return True
+    return send_email(user.email, render_confirmation_email(user, token)) is not None
 
 
 def confirm(db: Session, token: str) -> User | None:
