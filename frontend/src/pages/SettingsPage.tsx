@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import { Icon } from "../components/Icon";
 import { Alert, Avatar, PageHeader } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
-import type { NotificationSettings } from "../types";
+import type { NotificationSettings, SubscribeResponse } from "../types";
 
 export function SettingsPage() {
   const { user } = useAuth();
@@ -19,13 +19,17 @@ export function SettingsPage() {
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load settings"));
   }, []);
 
-  const run = async (action: () => Promise<NotificationSettings>, success: string) => {
+  const run = async (
+    action: () => Promise<NotificationSettings>,
+    success: (result: NotificationSettings) => void,
+  ) => {
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      setSettings(await action());
-      setNotice(success);
+      const result = await action();
+      setSettings(result);
+      success(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -34,9 +38,14 @@ export function SettingsPage() {
   };
 
   const subscribe = () =>
-    run(api.subscribeEmailReminders, "Confirmation email sent. Click the link in it to finish.");
+    run(api.subscribeEmailReminders, (result) => {
+      const { confirmation_sent, email_notifications_confirmed } = result as SubscribeResponse;
+      if (confirmation_sent) setNotice("Confirmation email sent. Click the link in it to finish.");
+      else if (email_notifications_confirmed) setNotice("Reminder emails are already on.");
+      else setError("This server isn't set up to send email yet, so no confirmation email was sent.");
+    });
   const unsubscribe = () =>
-    run(api.unsubscribeEmailReminders, "Reminder emails turned off.");
+    run(api.unsubscribeEmailReminders, () => setNotice("Reminder emails turned off."));
 
   const pending = settings?.email_notifications_enabled && !settings.email_notifications_confirmed;
   const active = settings?.email_notifications_enabled && settings.email_notifications_confirmed;

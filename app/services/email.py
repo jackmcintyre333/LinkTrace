@@ -24,15 +24,20 @@ class EmailMessage:
     text: str
 
 
+def email_configured() -> bool:
+    return bool(settings.resend_api_key)
+
+
 def send_email(to: str, message: EmailMessage, idempotency_key: str | None = None) -> str | None:
     """Send through Resend and return its message id.
 
-    Without RESEND_API_KEY the email is logged instead, so local runs and demos
-    work with no provider account. ``idempotency_key`` lets Resend drop a
-    duplicate if the worker crashed after sending but before recording it.
+    Without RESEND_API_KEY the email is logged instead and None is returned,
+    so local runs and demos work with no provider account. ``idempotency_key``
+    lets Resend drop a duplicate if the worker crashed after sending but
+    before recording it.
     """
-    if not settings.resend_api_key:
-        logger.info("RESEND_API_KEY not set; not sending email to %s: %s\n%s", to, message.subject, message.text)
+    if not email_configured():
+        logger.warning("RESEND_API_KEY not set; email to %s was NOT sent: %s\n%s", to, message.subject, message.text)
         return None
 
     headers = {"Authorization": f"Bearer {settings.resend_api_key}"}

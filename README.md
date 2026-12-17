@@ -602,7 +602,7 @@ fresh reminder for the new date.
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `RESEND_API_KEY` | empty | Resend API key. Empty = emails are **logged, not sent** (handy locally). |
+| `RESEND_API_KEY` | empty | Resend API key. Empty = the confirmation email is **logged, not sent** (Settings says so), and the worker queues reminders without sending them until a key is set. |
 | `EMAIL_FROM` | `LinkTrace <onboarding@resend.dev>` | Sender. Must be on a domain verified in Resend; `onboarding@resend.dev` only delivers to your own Resend account address. |
 | `APP_BASE_URL` | `http://localhost:5173` | Frontend URL used for links in emails. |
 | `REMINDER_WORKER_INTERVAL_SECONDS` | `900` | Loop interval (compose only; the CronJob uses its schedule). |
@@ -616,8 +616,25 @@ docker compose up --build
 # 2. Copy the confirm link from the API logs (no RESEND_API_KEY = logged):
 docker compose logs api | Select-String "notifications/confirm"
 # 3. Give a connection a follow-up a minute from now, wait, then run a pass:
+#    (needs RESEND_API_KEY; without one the reminder stays queued)
 docker compose run --rm --entrypoint "" reminder-worker python -m app.workers.reminders --once
 ```
+
+### Setting up Resend
+
+1. Sign up at [resend.com](https://resend.com) and add your domain under
+   **Domains**. Add the DNS records it shows (SPF, DKIM) at your DNS host
+   (Cloudflare for linktrace.org) and wait for it to show **Verified**.
+2. Under **API Keys**, create a key with **Sending access** only.
+3. Set `EMAIL_FROM` to an address on that domain, e.g.
+   `LinkTrace <reminders@linktrace.org>`. With the default
+   `onboarding@resend.dev`, Resend rejects mail to anyone except your own
+   Resend account address, and Settings shows "couldn't send the confirmation
+   email".
+4. Locally: put both in `.env` and restart compose. In production: store the
+   key in SSM (`/linktrace/prod/app/RESEND_API_KEY`, see the linktrace-infra
+   README) and set `EMAIL_FROM` in the prod overlay's `api-config` in
+   linktrace-gitops.
 
 On Kubernetes, trigger a run without waiting for the schedule:
 

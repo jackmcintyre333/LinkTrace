@@ -33,6 +33,7 @@ def outbox(monkeypatch):
 
     for module in ("app.services.notification_prefs", "app.workers.reminders"):
         monkeypatch.setattr(f"{module}.send_email", fake_send)
+    monkeypatch.setattr(email_service.settings, "resend_api_key", "test-key")
     return sent
 
 
@@ -95,6 +96,36 @@ def test_double_opt_in_flow(client, auth_headers, outbox):
     # Subscribing again once confirmed sends nothing new.
     again = client.post("/notifications/email/subscribe", headers=auth_headers).json()
     assert again["confirmation_sent"] is False
+
+
+def test_subscribe_without_api_key_reports_not_sent(client, auth_headers, monkeypatch):
+    monkeypatch.setattr(email_service.settings, "resend_api_key", None)
+    body = client.post("/notifications/email/subscribe", headers=auth_headers).json()
+    assert body["confirmation_sent"] is False
+    assert body["email_notifications_confirmed"] is False
+
+
+def test_subscribe_provider_error_returns_502(client, auth_headers, outbox):
+    outbox.fail = True
+    response = client.post("/notifications/email/subscribe", headers=auth_headers)
+    assert response.status_code == 502
+    assert "confirmation email" in response.json()["detail"]
+
+
+def test_worker_without_api_key_keeps_reminders_queued(client, auth_headers, outbox, session_factory, monkeypatch):
+    _subscribe_and_confirm(client, auth_headers, outbox)
+    _backdate_confirmation(session_factory, datetime.now(UTC) - timedelta(days=30))
+    _due_connection(client, auth_headers, datetime.now(UTC) - timedelta(hours=1))
+
+    monkeypatch.setattr(email_service.settings, "resend_api_key", None)
+    result = worker.run_once(session_factory)
+    assert (result.enqueued, result.sent) == (1, 0)
+    assert outbox == []
+
+    # Once the key is configured, the queued reminder goes out.
+    monkeypatch.setattr(email_service.settings, "resend_api_key", "test-key")
+    assert worker.run_once(session_factory).sent == 1
+    assert len(outbox) == 1
 
 
 def test_confirm_rejects_bad_tokens(client, auth_headers, outbox):
