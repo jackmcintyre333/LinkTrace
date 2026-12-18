@@ -8,6 +8,8 @@
 #
 # SKIP_BUILD=1 skips `docker build` and imports existing linktrace-*:dev
 # images instead (CI builds them itself so it can add registry tags/labels).
+# SKIP_PYTEST=1 makes `test` run only the smoke test (CI runs pytest in its
+# own job).
 #
 # Requires: docker, k3d, kubectl.
 set -euo pipefail
@@ -99,10 +101,12 @@ run_tests() {
   fi
   import_images linktrace-api-test:dev
 
-  run_pod pytest \
-    --env=DATABASE_URL=postgresql+psycopg://postgres:postgres@postgres:5432/linktrace \
-    --env=SECRET_KEY=test-secret \
-    --command -- pytest -v
+  if [[ "${SKIP_PYTEST:-0}" != "1" ]]; then
+    run_pod pytest \
+      --env=DATABASE_URL=postgresql+psycopg://postgres:postgres@postgres:5432/linktrace \
+      --env=SECRET_KEY=test-secret \
+      --command -- pytest -v
+  fi
 
   # Through the frontend Service, so the nginx /api proxy is covered too.
   run_pod smoke \
