@@ -706,7 +706,26 @@ jobs:
             exit 1
           fi
 
-          # New quick-tunnel hostnames take a few seconds to resolve.
+          # New quick-tunnel hostnames take a few seconds to appear in DNS, and
+          # the runner's resolver caches the early "not found" answer. Ask
+          # Cloudflare's resolver directly and pin the address in /etc/hosts;
+          # host-network containers (the integration check) read it too.
+          host="${url#https://}"
+          ip=""
+          for _ in $(seq 1 40); do
+            ip=$(curl -fsS -H 'accept: application/dns-json' \
+              "https://cloudflare-dns.com/dns-query?name=${host}&type=A" \
+              | jq -r '[.Answer[]? | select(.type == 1) | .data][0] // empty' || true)
+            [[ -n "$ip" ]] && break
+            sleep 3
+          done
+          if [[ -z "$ip" ]]; then
+            echo "Tunnel hostname ${host} never appeared in DNS"
+            docker logs tunnel
+            exit 1
+          fi
+          echo "${ip} ${host}" | sudo tee -a /etc/hosts
+
           for _ in $(seq 1 30); do
             if curl -fsS "${url}/api/health" > /dev/null; then
               echo "url=${url}" >> "$GITHUB_OUTPUT"
