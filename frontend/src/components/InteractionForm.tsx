@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
+import { DEFAULT_FOLLOWUP, followupIso, type FollowupValue } from "../lib/followup";
 import type { InteractionCreate, LoggableInteractionType } from "../types";
+import { FollowupPicker } from "./FollowupPicker";
 import { Alert, Choice } from "./ui";
 
 const INTERACTION_TYPES: { value: LoggableInteractionType; label: string }[] = [
@@ -28,21 +30,32 @@ interface InteractionFormProps {
 const EMPTY: InteractionCreate = {
   interaction_type: "outreach",
   direction: "outbound",
-  set_connection_followup: true,
 };
 
 export function InteractionForm({ onSubmit }: InteractionFormProps) {
   const [form, setForm] = useState<InteractionCreate>(EMPTY);
+  const [followup, setFollowup] = useState<FollowupValue>(DEFAULT_FOLLOWUP);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    const when = followupIso(followup);
+    if (when === undefined) {
+      setError("Pick a follow-up date.");
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      await onSubmit(form);
+      // Logging always marks them connected and sets (or clears) the follow-up.
+      await onSubmit({
+        ...form,
+        set_connection_followup: true,
+        ...(when === null ? { clear_followup: true } : { followup_reminder_date: when }),
+      });
       setForm(EMPTY);
+      setFollowup(DEFAULT_FOLLOWUP);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to log interaction");
     } finally {
@@ -94,15 +107,7 @@ export function InteractionForm({ onSubmit }: InteractionFormProps) {
         />
       </div>
 
-      <label className="flex cursor-pointer items-start gap-2.5 text-sm text-ink-2">
-        <input
-          type="checkbox"
-          checked={form.set_connection_followup ?? true}
-          onChange={(e) => setForm((prev) => ({ ...prev, set_connection_followup: e.target.checked }))}
-          className="checkbox mt-0.5"
-        />
-        Mark as connected and remind me again in 6 months
-      </label>
+      <FollowupPicker value={followup} onChange={setFollowup} legend="Mark as connected and remind me in" />
 
       {error && <Alert>{error}</Alert>}
 

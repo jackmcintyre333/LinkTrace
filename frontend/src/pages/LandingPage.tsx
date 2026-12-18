@@ -148,7 +148,7 @@ const STEPS = [
   },
   {
     title: "Get nudged at the right time",
-    body: "When you connect with someone, a follow-up is set for six months out. When it's due, they're at the top of your day.",
+    body: "When you connect with someone, a follow-up is set for six months out, or whenever you choose. When it's due, they're at the top of your day.",
   },
 ];
 

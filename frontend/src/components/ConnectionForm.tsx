@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
-import { todayIso } from "../lib/utils";
+import { DEFAULT_FOLLOWUP, followupIso, type FollowupValue } from "../lib/followup";
+import { formatDate, todayIso } from "../lib/utils";
 import type { ConnectionCreate, ConnectionStatus } from "../types";
+import { FollowupPicker } from "./FollowupPicker";
 import { Icon } from "./Icon";
 import { StatusDot } from "./StatusBadge";
 import { Alert, Choice } from "./ui";
@@ -35,8 +37,14 @@ export function ConnectionForm({
   const [linkedinInput, setLinkedinInput] = useState("");
   const [enriching, setEnriching] = useState(false);
   const [enrichMessage, setEnrichMessage] = useState<string | null>(null);
+  const [followup, setFollowup] = useState<FollowupValue>(DEFAULT_FOLLOWUP);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Ask when to follow up whenever someone becomes connected here. An existing
+  // follow-up is kept; it can be changed from the follow-up card.
+  const existingFollowup = initial.next_followup_at;
+  const askFollowup = form.status === "connected" && initial.status !== "connected" && !existingFollowup;
 
   const update = (field: keyof ConnectionCreate, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value || null }));
@@ -68,10 +76,21 @@ export function ConnectionForm({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    // Never echo the stored follow-up back: an overdue date would be rejected.
+    const data: ConnectionCreate = { ...form };
+    delete data.next_followup_at;
+    if (askFollowup) {
+      const when = followupIso(followup);
+      if (when === undefined) {
+        setError("Pick a follow-up date.");
+        return;
+      }
+      data.next_followup_at = when;
+    }
     setSaving(true);
     setError(null);
     try {
-      await onSubmit(form);
+      await onSubmit(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
     } finally {
@@ -168,8 +187,8 @@ export function ConnectionForm({
               // Only imported connections can be unknown, and can't go back to it.
               form.status === "unknown"
                 ? "Your import didn't say. Pick one."
-                : form.status === "connected"
-                  ? "We'll remind you to follow up in 6 months."
+                : form.status === "connected" && existingFollowup && initial.status !== "connected"
+                  ? `Your follow-up stays on ${formatDate(existingFollowup)}.`
                   : undefined
             }
           />
@@ -182,6 +201,11 @@ export function ConnectionForm({
             value={form.connected_on ?? ""}
             onChange={(v) => update("connected_on", v)}
           />
+        )}
+        {askFollowup && (
+          <div className="sm:col-span-2">
+            <FollowupPicker value={followup} onChange={setFollowup} />
+          </div>
         )}
         <Field
           label="How you met"

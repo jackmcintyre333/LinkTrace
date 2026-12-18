@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { ConnectionForm } from "../components/ConnectionForm";
+import { FollowUpCard } from "../components/FollowUpCard";
 import { Icon, type IconName } from "../components/Icon";
 import { InteractionForm } from "../components/InteractionForm";
 import { MissingInfoForm } from "../components/MissingInfoForm";
@@ -9,12 +10,9 @@ import { StatusBadge, STATUS_LABELS } from "../components/StatusBadge";
 import { Alert, Avatar, Loading } from "../components/ui";
 import {
   connectionName,
-  daysFromToday,
   formatDate,
   formatDateTime,
-  formatDay,
   missingSummary,
-  relativeDay,
   roleLine,
 } from "../lib/utils";
 import type { Connection, ConnectionUpdate, Interaction } from "../types";
@@ -246,7 +244,7 @@ export function ConnectionDetailPage() {
         </div>
 
         <aside className="space-y-6 lg:sticky lg:top-10 lg:self-start">
-          <FollowUpCard connection={connection} />
+          <FollowUpCard connection={connection} onUpdated={setConnection} />
 
           <section className="card p-5" aria-labelledby="log-heading">
             <h2 id="log-heading" className="mb-5 font-display text-lg font-medium">
@@ -288,48 +286,6 @@ function ContactLink({
       <Icon name={icon} className="size-3.5" />
       <span className="truncate">{children}</span>
     </a>
-  );
-}
-
-function FollowUpCard({ connection }: { connection: Connection }) {
-  const next = connection.next_followup_at;
-  const days = next ? daysFromToday(next) : null;
-  const dateMissing = connection.missing_fields.includes("connected_on");
-
-  return (
-    <section className="card overflow-hidden" aria-labelledby="followup-heading">
-      <div className={`px-5 pt-5 pb-4 ${days !== null && days <= 0 ? "bg-due-soft" : ""}`}>
-        <h2 id="followup-heading" className="eyebrow">
-          Next follow-up
-        </h2>
-        {next ? (
-          <>
-            <p className={`mt-1.5 font-display text-2xl font-medium ${days! <= 0 ? "text-due" : ""}`}>
-              {days === 0 ? "Today" : days! < 0 ? `Due ${relativeDay(next)}` : relativeDay(next)}
-            </p>
-            <p className="text-sm text-ink-3">{formatDate(next)}</p>
-          </>
-        ) : (
-          <p className="mt-1.5 text-sm text-ink-2">
-            None scheduled. Logging an interaction sets one.
-          </p>
-        )}
-      </div>
-      <dl className="divide-y divide-line border-t border-line text-sm">
-        <div className="flex justify-between gap-4 px-5 py-3">
-          <dt className="text-ink-3">Connected</dt>
-          <dd className="text-right font-medium">
-            {dateMissing ? <span className="marked">Missing</span> : formatDay(connection.connected_on)}
-          </dd>
-        </div>
-        <div className="flex justify-between gap-4 px-5 py-3">
-          <dt className="text-ink-3">Last contact</dt>
-          <dd className="text-right font-medium" title={formatDate(connection.last_contacted_at)}>
-            {connection.last_contacted_at ? relativeDay(connection.last_contacted_at) : "—"}
-          </dd>
-        </div>
-      </dl>
-    </section>
   );
 }
 
