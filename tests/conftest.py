@@ -1,9 +1,13 @@
+from uuid import UUID
+
 import pytest
 from fakeredis import FakeAsyncRedis
 from fastapi.testclient import TestClient
 
+from app.api import deps
 from app.config import settings
 from app.main import create_app
+from app.models.connection import Connection
 
 
 @pytest.fixture(autouse=True)
@@ -51,3 +55,18 @@ def auth_headers(client):
     )
     token = login.json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def set_followup(client):
+    """Write a follow-up straight to the database.
+
+    The API rejects past dates, but tests still need overdue follow-ups.
+    """
+
+    def _set(connection_id, when):
+        with deps._session_factory() as db:
+            db.get(Connection, UUID(str(connection_id))).next_followup_at = when
+            db.commit()
+
+    return _set

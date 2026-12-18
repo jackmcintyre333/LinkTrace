@@ -10,3 +10,8 @@ frontend/dist/
 
 # Local scratch (plans, notes)
 tmp/
+
+# Coverage reports
+.coverage
+htmlcov/
+frontend/coverage/

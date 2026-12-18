@@ -64,7 +64,10 @@ def create_interaction(
 
     status_from = status_to = None
     if payload.set_connection_followup:
-        followup = followup or default_followup_date(interaction_date)
+        if payload.clear_followup:
+            followup = None
+        else:
+            followup = followup or default_followup_date(interaction_date)
         connection.last_contacted_at = interaction_date
         connection.next_followup_at = followup
         if connection.status != ConnectionStatus.CONNECTED.value:

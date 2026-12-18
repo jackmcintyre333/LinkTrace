@@ -64,11 +64,11 @@ export interface ConnectionCreate {
   connected_on?: string | null;
   linkedin_not_applicable?: boolean;
   company_not_applicable?: boolean;
-}
-
-export interface ConnectionUpdate extends ConnectionCreate {
+  /** null = no reminder; left out, the server picks the default. */
   next_followup_at?: string | null;
 }
+
+export type ConnectionUpdate = ConnectionCreate;
 
 export interface Interaction {
   id: string;
@@ -92,6 +92,7 @@ export interface InteractionCreate {
   interaction_date?: string | null;
   followup_reminder_date?: string | null;
   set_connection_followup?: boolean;
+  clear_followup?: boolean;
 }
 
 export interface ReminderItem {

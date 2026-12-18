@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.api import deps
 from app.auth.jwt import create_purpose_token
+from app.models.connection import Connection
 from app.models.reminder_notification import ReminderNotification
 from app.models.user import User
 from app.services import email as email_service
@@ -68,11 +69,10 @@ def _due_connection(client, auth_headers, due_at: datetime, **fields) -> str:
         json={"first_name": "Ada", "last_name": "Lovelace", "status": "connected", **fields},
     )
     connection_id = created.json()["id"]
-    client.put(
-        f"/connections/{connection_id}",
-        headers=auth_headers,
-        json={"next_followup_at": due_at.isoformat()},
-    )
+    # Past dates are rejected by the API, so write the due date directly.
+    with deps._session_factory() as db:
+        db.get(Connection, UUID(connection_id)).next_followup_at = due_at
+        db.commit()
     return connection_id
 
 

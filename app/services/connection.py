@@ -74,10 +74,12 @@ def create_connection(
         linkedin_not_applicable=payload.linkedin_not_applicable,
         company_not_applicable=payload.company_not_applicable,
     )
-    if payload.status == ConnectionStatus.CONNECTED:
+    if "next_followup_at" in payload.model_fields_set:
+        connection.next_followup_at = payload.next_followup_at  # None = no reminder
+    elif payload.status == ConnectionStatus.CONNECTED:
         connection.next_followup_at = default_followup_date(added_at)
-        if fill_connected_on and connection.connected_on is None:
-            connection.connected_on = (added_at or datetime.now(UTC)).date()
+    if payload.status == ConnectionStatus.CONNECTED and fill_connected_on and connection.connected_on is None:
+        connection.connected_on = (added_at or datetime.now(UTC)).date()
     db.add(connection)
     db.flush()  # assigns connection.id for the history row
     # First history entry: when this person entered the network, and as what.
@@ -113,6 +115,7 @@ def update_connection(
         new_status == ConnectionStatus.CONNECTED.value
         and previous_status != ConnectionStatus.CONNECTED.value
         and connection.next_followup_at is None
+        and "next_followup_at" not in data  # an explicit null means no reminder
     ):
         connection.next_followup_at = default_followup_date()
     if (

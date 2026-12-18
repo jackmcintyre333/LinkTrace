@@ -1,7 +1,9 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../api/client";
+import { DEFAULT_FOLLOWUP, followupIso, type FollowupValue } from "../lib/followup";
 import { MISSING_FIELD_LABELS, todayIso } from "../lib/utils";
 import type { Connection, ConnectionStatus, ConnectionUpdate } from "../types";
+import { FollowupPicker } from "./FollowupPicker";
 import { StatusDot } from "./StatusBadge";
 import { Alert, Choice } from "./ui";
 
@@ -28,6 +30,7 @@ export function MissingInfoForm({ connection, submitLabel, onSaved, actions }: M
   const [noLinkedin, setNoLinkedin] = useState(false);
   const [company, setCompany] = useState("");
   const [noCompany, setNoCompany] = useState(false);
+  const [followup, setFollowup] = useState<FollowupValue>(DEFAULT_FOLLOWUP);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const id = useId();
@@ -36,8 +39,13 @@ export function MissingInfoForm({ connection, submitLabel, onSaved, actions }: M
   const askDate =
     missing.includes("connected_on") || (status === "connected" && !connection.connected_on);
 
+  // Becoming connected here schedules the follow-up, so ask when.
+  const askFollowup = status === "connected" && !connection.next_followup_at;
+  const followupAt = askFollowup ? followupIso(followup) : undefined;
+
   const changes: ConnectionUpdate = {};
   if (status) changes.status = status;
+  if (followupAt !== undefined) changes.next_followup_at = followupAt;
   if (askDate && connectedOn) changes.connected_on = connectedOn;
   if (notes.trim()) changes.notes_summary = notes.trim();
   if (linkedin.trim()) changes.linkedin_url = linkedin.trim();
@@ -49,6 +57,10 @@ export function MissingInfoForm({ connection, submitLabel, onSaved, actions }: M
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!hasChanges) return;
+    if (askFollowup && followupAt === undefined) {
+      setError("Pick a follow-up date.");
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -108,6 +120,8 @@ export function MissingInfoForm({ connection, submitLabel, onSaved, actions }: M
           <p className="hint">Roughly is fine. It starts the follow-up timer.</p>
         </div>
       )}
+
+      {askFollowup && <FollowupPicker value={followup} onChange={setFollowup} />}
 
       {missing.includes("notes_summary") && (
         <div>

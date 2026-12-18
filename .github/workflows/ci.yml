@@ -89,8 +89,89 @@ jobs:
             kubectl kustomize "$overlay" | ./kubeconform -strict -summary -kubernetes-version 1.31.0 -
           done
 
-  docker-build-and-test:
+  # Test stage: unit tests, in parallel, before anything is built.
+  backend-test:
     needs: lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Backend tests (pytest)
+        run: |
+          pip install -r requirements.txt
+          pytest -v --cov=app --cov-report=term-missing:skip-covered --cov-report=html
+
+      # Reported even when a test fails, so the numbers are there to look at.
+      - name: Coverage summary
+        if: ${{ !cancelled() && hashFiles('.coverage') != '' }}
+        run: |
+          {
+            echo "### Backend coverage"
+            echo ""
+            coverage report --format=markdown
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        if: ${{ !cancelled() && hashFiles('htmlcov/index.html') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: htmlcov/
+          retention-days: 14
+
+  frontend-test:
+    needs: lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend tests (Vitest)
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run coverage
+
+      - name: Coverage summary
+        if: ${{ !cancelled() && hashFiles('frontend/coverage/coverage.txt') != '' }}
+        run: |
+          {
+            echo "### Frontend coverage"
+            echo ""
+            echo '```'
+            cat frontend/coverage/coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        if: ${{ !cancelled() && hashFiles('frontend/coverage/index.html') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/
+          retention-days: 14
+
+  docker-build-and-test:
+    needs: [backend-test, frontend-test]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -214,8 +295,9 @@ jobs:
           echo "Stack did not become reachable through the ingress in time"
           exit 1
 
-      - name: Run unit and smoke tests in the cluster
-        run: SKIP_BUILD=1 bash scripts/k8s_local.sh test
+      # pytest already ran in backend-test; only the smoke test needs the cluster.
+      - name: Run smoke test in the cluster
+        run: SKIP_BUILD=1 SKIP_PYTEST=1 bash scripts/k8s_local.sh test
 
       - name: Cluster diagnostics
         if: failure()
@@ -506,7 +588,9 @@ jobs:
             || echo "::notice::PR for ${branch} already exists"
 
   # Off unless the repo/org variable ENABLE_PREVIEW is "true"
-  # (Settings > Secrets and variables > Actions > Variables).
+  # (Settings > Secrets and variables > Actions > Variables). Publishes to the
+  # demo address through the demo Cloudflare Tunnel (linktrace-infra
+  # demo_domain); needs the CLOUDFLARE_DEMO_TUNNEL_TOKEN secret.
   preview:
     needs: [docker-build-and-test, manifest]
     if: vars.ENABLE_PREVIEW == 'true' && needs.docker-build-and-test.outputs.publish == 'true'
@@ -516,15 +600,17 @@ jobs:
       contents: read
       packages: read
       pull-requests: write
-    # A new push to the same PR/branch replaces the running preview.
+    # One demo address, so one preview at a time: the newest run (any branch)
+    # replaces whatever is live.
     concurrency:
-      group: preview-${{ github.event.pull_request.number || github.ref }}
+      group: preview-demo
       cancel-in-progress: true
     env:
       API_IMAGE: ${{ needs.docker-build-and-test.outputs.api_image }}
       FRONTEND_IMAGE: ${{ needs.docker-build-and-test.outputs.frontend_image }}
       IMAGE_TAG: ${{ needs.docker-build-and-test.outputs.image_tag }}
       PREVIEW_MINUTES: ${{ inputs.preview_minutes || vars.PREVIEW_MINUTES || '60' }}
+      DEMO_URL: ${{ vars.DEMO_URL || 'https://demo.linktrace.org' }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
       COMMENT_MARKER: "<!-- linktrace-preview -->"
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -605,35 +691,31 @@ jobs:
             sh -c 'mkdir -p scripts && cat > scripts/seed_demo.py' < scripts/seed_demo.py
           kubectl -n linktrace exec deploy/api -- python scripts/seed_demo.py
 
-      - name: Open public tunnel
+      - name: Connect the demo tunnel
         id: tunnel
+        env:
+          TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_DEMO_TUNNEL_TOKEN }}
         run: |
-          docker run -d --name tunnel --network host \
-            cloudflare/cloudflared:latest \
-            tunnel --no-autoupdate --url http://localhost:8080
-
-          url=""
-          for _ in $(seq 1 30); do
-            url=$(docker logs tunnel 2>&1 | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | head -n1 || true)
-            [[ -n "$url" ]] && break
-            sleep 2
-          done
-          if [[ -z "$url" ]]; then
-            echo "Tunnel did not report a URL"
-            docker logs tunnel
+          if [[ -z "$TUNNEL_TOKEN" ]]; then
+            echo "::error::Missing CLOUDFLARE_DEMO_TUNNEL_TOKEN secret (see linktrace-infra README, 'Demo address for CI previews')"
             exit 1
           fi
 
-          # New quick-tunnel hostnames take a few seconds to resolve.
-          for _ in $(seq 1 30); do
-            if curl -fsS "${url}/api/health" > /dev/null; then
-              echo "url=${url}" >> "$GITHUB_OUTPUT"
+          # The tunnel's route (demo host -> localhost:8080) lives in
+          # Cloudflare; cloudflared only needs the token, read from the env.
+          docker run -d --name tunnel --network host -e TUNNEL_TOKEN \
+            cloudflare/cloudflared:2026.12.2 \
+            tunnel --no-autoupdate run
+
+          for _ in $(seq 1 40); do
+            if curl -fsS "${DEMO_URL}/api/health" > /dev/null; then
+              echo "url=${DEMO_URL}" >> "$GITHUB_OUTPUT"
               echo "expires=$(date -u -d "+${PREVIEW_MINUTES} minutes" '+%Y-%m-%d %H:%M UTC')" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             sleep 3
           done
-          echo "Tunnel URL ${url} never became reachable"
+          echo "${DEMO_URL} never became reachable through the tunnel"
           docker logs tunnel
           exit 1
 
@@ -662,7 +744,7 @@ jobs:
           fi
 
           cat > body.md <<EOF
-          ### 🔗 Preview environment is live
+          ### 🔗 Demo environment is live
 
           **${URL}**
 
@@ -670,7 +752,7 @@ jobs:
           |---|---|
           | Demo login | \`demo@linktrace.dev\` / \`demopass123\` |
           | API docs | ${URL}/api/docs |
-          | Expires | ${EXPIRES} (${PREVIEW_MINUTES} min). Re-run the [preview job](${run_url}) for a fresh link. |
+          | Expires | ${EXPIRES} (${PREVIEW_MINUTES} min), or sooner if a newer run takes over the demo. Re-run the [preview job](${run_url}) to put this build back. |
           | Commit | \`${GITHUB_SHA::7}\` |
           | Images | \`${API_IMAGE}:${VERSION_TAG}\`<br>\`${FRONTEND_IMAGE}:${VERSION_TAG}\` |
 
@@ -717,7 +799,7 @@ jobs:
         run: |
           run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           # shellcheck disable=SC2016 # the backticks are Markdown, not a command
-          printf '### Preview environment has shut down\n\nThe link for `%s` is no longer live. [Re-run the preview job](%s) to get a new one.\n' \
+          printf '### Demo no longer shows this build\n\nThe demo for `%s` has shut down or been replaced by a newer run. [Re-run the preview job](%s) to put it back.\n' \
             "${GITHUB_SHA::7}" "$run_url" > body.md
           bash .github/scripts/upsert-pr-comment.sh "$PR_NUMBER" "$COMMENT_MARKER" body.md
 

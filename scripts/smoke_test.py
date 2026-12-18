@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 
@@ -165,14 +165,25 @@ def main() -> None:
         json={"first_name": "Due", "last_name": "Today", "status": "connected"},
     )
     due_id = r.json()["id"]
-    past = datetime.now(UTC).replace(microsecond=0).isoformat()
-    client.put(f"/connections/{due_id}", headers=headers, json={"next_followup_at": past})
-    r = client.get("/reminders/upcoming", headers=headers)
+    now = datetime.now(UTC).replace(microsecond=0)
+    r = client.put(f"/connections/{due_id}", headers=headers, json={"next_followup_at": now.isoformat()})
+    check("Follow-up in the past -> 422", r.status_code == 422, r.text)
+    # The API only takes future dates, so ask what will be due by the day after.
+    tomorrow = (now + timedelta(days=1)).isoformat()
+    r = client.put(f"/connections/{due_id}", headers=headers, json={"next_followup_at": tomorrow})
+    check("Reschedule follow-up to tomorrow", r.status_code == 200, r.text)
+    r = client.get(
+        "/reminders/upcoming",
+        headers=headers,
+        params={"as_of": (now + timedelta(days=2)).isoformat()},
+    )
     check(
         "Upcoming reminders includes due connection",
         r.status_code == 200 and any(x["connection_id"] == due_id for x in r.json()),
         r.text,
     )
+    r = client.put(f"/connections/{due_id}", headers=headers, json={"next_followup_at": None})
+    check("Remove follow-up", r.status_code == 200 and r.json()["next_followup_at"] is None, r.text)
 
     print(f"\nResults: {PASS} passed, {FAIL} failed")
     sys.exit(1 if FAIL else 0)

@@ -1,9 +1,11 @@
 from datetime import datetime
+from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 
 from app.models.enums import InteractionDirection, InteractionType
+from app.schemas.followup import check_followup
 
 
 class InteractionCreate(BaseModel):
@@ -12,11 +14,23 @@ class InteractionCreate(BaseModel):
     outreach_method: str | None = None
     message: str | None = None
     interaction_date: datetime | None = None
-    followup_reminder_date: datetime | None = None
+    followup_reminder_date: Annotated[datetime | None, AfterValidator(check_followup)] = None
     set_connection_followup: bool = Field(
         default=True,
         description="When true, updates last_contacted_at and may schedule follow-up on the connection.",
     )
+    clear_followup: bool = Field(
+        default=False,
+        description="When true, logs the contact but leaves the connection with no follow-up.",
+    )
+
+    @model_validator(mode="after")
+    def check_clear_followup(self) -> Self:
+        if self.clear_followup and self.followup_reminder_date is not None:
+            raise ValueError("clear_followup cannot be combined with followup_reminder_date")
+        if self.clear_followup and not self.set_connection_followup:
+            raise ValueError("clear_followup requires set_connection_followup")
+        return self
 
     @field_validator("interaction_type")
     @classmethod

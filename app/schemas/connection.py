@@ -1,10 +1,14 @@
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field, HttpUrl, computed_field
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, HttpUrl, computed_field
 
 from app.models.enums import ConnectionStatus
+from app.schemas.followup import check_followup
+
+# Sent as null, it means "no reminder"; left out, the server picks the default.
+FollowupAt = Annotated[datetime | None, AfterValidator(check_followup)]
 
 
 class ConnectionCreate(BaseModel):
@@ -19,6 +23,7 @@ class ConnectionCreate(BaseModel):
     source: str | None = None
     notes_summary: str | None = None
     connected_on: date | None = None
+    next_followup_at: FollowupAt = None
     linkedin_not_applicable: bool = False
     company_not_applicable: bool = False
 
@@ -34,7 +39,7 @@ class ConnectionUpdate(BaseModel):
     status: ConnectionStatus | None = None
     source: str | None = None
     notes_summary: str | None = None
-    next_followup_at: datetime | None = None
+    next_followup_at: FollowupAt = None
     connected_on: date | None = None
     linkedin_not_applicable: bool | None = None
     company_not_applicable: bool | None = None

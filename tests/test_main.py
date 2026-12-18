@@ -108,19 +108,14 @@ def test_six_month_reminder_on_connected_status(client, auth_headers):
     assert abs((followup - expected).total_seconds()) < 86400 * 2
 
 
-def test_upcoming_reminders(client, auth_headers):
-    past = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+def test_upcoming_reminders(client, auth_headers, set_followup):
+    past = datetime.now(UTC) - timedelta(days=1)
     create = client.post(
         "/connections",
         headers=auth_headers,
         json={"first_name": "Due", "status": "connected"},
     )
-    connection_id = create.json()["id"]
-    client.put(
-        f"/connections/{connection_id}",
-        headers=auth_headers,
-        json={"next_followup_at": past},
-    )
+    set_followup(create.json()["id"], past)
     response = client.get("/reminders/upcoming", headers=auth_headers)
     assert response.status_code == 200
     assert len(response.json()) >= 1
