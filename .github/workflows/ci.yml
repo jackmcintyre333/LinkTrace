@@ -69,6 +69,10 @@ jobs:
           npm ci
           npx tsc --noEmit
 
+      - name: Frontend tests
+        working-directory: frontend
+        run: npm test
+
       - name: Dockerfiles (hadolint)
         run: docker run --rm -v "$PWD:/w" -w /w ghcr.io/hadolint/hadolint:v2.12.0 hadolint Dockerfile frontend/Dockerfile
 
