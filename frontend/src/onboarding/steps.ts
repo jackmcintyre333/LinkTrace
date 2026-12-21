@@ -38,8 +38,6 @@ export interface TourStep {
   description: string;
   /** Copy for when a later anchor in the list was the one found. */
   alt?: Record<string, { title: string; description: string }>;
-  /** Optional field: Next reads "Skip" until something's filled in. */
-  filled?: (form: FormSnapshot) => boolean;
   /** Next stays disabled until this holds; `hint` explains why. */
   requires?: { check: (form: FormSnapshot) => boolean; hint: string };
   /** The user does the step themselves (e.g. clicks a real button): no Next. */
@@ -50,8 +48,21 @@ export interface TourStep {
 
 const has = (v: string | null | undefined) => !!v?.trim();
 
-export function hasIdentifier(f: FormSnapshot): boolean {
-  return has(f.first_name) || has(f.last_name) || has(f.email) || has(f.linkedin_url);
+export function hasName(f: FormSnapshot): boolean {
+  return has(f.first_name) || has(f.last_name);
+}
+
+/** The tab each page belongs to: shown on popovers and on the page-change card. */
+const SECTIONS: Record<string, string> = {
+  "/": "Today",
+  "/connections": "People",
+  "/connections/import": "Import",
+  "/settings": "Settings",
+  "/connections/new": "Add person",
+};
+
+export function sectionFor(path: string | undefined): string | null {
+  return (path && SECTIONS[path]) || null;
 }
 
 const NEW = "/connections/new";
@@ -70,7 +81,7 @@ export function buildSteps(form: FormSnapshot | null): TourStep[] {
       anchors: ["today-header"],
       title: "This is Today",
       description:
-        "Your daily page. “Reach out” lists anyone who's due a follow-up, and “Coming up” shows who's next over the coming 30 days.",
+        "Your daily page. “Reach out” lists anyone who is due for a follow-up, and “Coming up” shows who needs a follow-up in the next 30 days.",
     },
     {
       id: "nav-people",
@@ -86,13 +97,12 @@ export function buildSteps(form: FormSnapshot | null): TourStep[] {
       route: "/connections",
       anchors: ["people-search", "people-empty"],
       title: "Find anyone in seconds",
-      description:
-        "Search names, companies and notes. Press / anywhere on this page to jump straight here.",
+      description: "Search your people for names, companies and notes.",
       alt: {
         "people-empty": {
           title: "Your people will appear here",
           description:
-            "Once you've added someone, you can search names, companies and notes. Press / to jump to search.",
+            "Once you've added someone, you can search your people for names, companies and notes.",
         },
       },
     },
@@ -118,7 +128,7 @@ export function buildSteps(form: FormSnapshot | null): TourStep[] {
       anchors: ["settings-reminders"],
       title: "Get a nudge by email",
       description:
-        "Turn on reminder emails and we'll write when it's time to follow up with someone. Click “Turn on” now if you like, or come back any time.",
+        "Turn on reminder emails and we'll email you when it's time to follow up with someone. Click “Turn on” now if you like, or come back any time.",
     },
     {
       id: "form-linkedin",
@@ -126,16 +136,15 @@ export function buildSteps(form: FormSnapshot | null): TourStep[] {
       anchors: ["form-linkedin"],
       title: "Let's add your first person",
       description:
-        "Think of someone you've met recently. If they're on LinkedIn, paste their profile link and we'll fill in what we can.",
-      filled: (f) => has(f.linkedin_url),
+        "Think of someone you've met recently. If they're on LinkedIn, paste their profile link and we'll fill in what we can. If you don't have it, feel free to skip this for now and fill in the rest yourself.",
     },
     {
       id: "form-name",
       route: NEW,
       anchors: ["form-name"],
       title: "Who are they?",
-      description: "Their first and last name, as you'd say it.",
-      filled: (f) => has(f.first_name) || has(f.last_name),
+      description: "To save someone you need at least a name.",
+      requires: { check: hasName, hint: "Add a first or last name to continue." },
     },
     {
       id: "form-work",
@@ -143,7 +152,6 @@ export function buildSteps(form: FormSnapshot | null): TourStep[] {
       anchors: ["form-work"],
       title: "What do they do?",
       description: "A job title and company help you remember the context later. Skip it if you're not sure.",
-      filled: (f) => has(f.job_title) || has(f.company),
     },
     {
       id: "form-contact",
@@ -151,8 +159,7 @@ export function buildSteps(form: FormSnapshot | null): TourStep[] {
       anchors: ["form-contact"],
       title: "How to reach them",
       description:
-        "An email, phone number or LinkedIn link. To save someone you need at least a name, email or LinkedIn.",
-      requires: { check: hasIdentifier, hint: "Add a name, email or LinkedIn to continue." },
+        "An email, phone number or LinkedIn link so that you can connect with them in the future.",
     },
     {
       id: "form-status",
@@ -160,7 +167,7 @@ export function buildSteps(form: FormSnapshot | null): TourStep[] {
       anchors: ["form-status"],
       title: "Where do things stand?",
       description:
-        "Pick Connected if you've already spoken or are connected on LinkedIn. Connected people get follow-up reminders, so it's the one to choose if you want a nudge.",
+        "Pick Connected if you've already spoken or are connected on LinkedIn. If you have reached out, pick Pending, otherwise pick Not connected. Connected people get follow-up reminders.",
     },
     connected && {
       id: "form-first-interaction",
@@ -184,7 +191,6 @@ export function buildSteps(form: FormSnapshot | null): TourStep[] {
       anchors: ["form-source"],
       title: "How you met",
       description: "A conference, an intro from a friend, a class. Future you will thank you.",
-      filled: (f) => has(f.source),
     },
     {
       id: "form-notes",
@@ -192,7 +198,6 @@ export function buildSteps(form: FormSnapshot | null): TourStep[] {
       anchors: ["form-notes"],
       title: "What's worth remembering",
       description: "Anything personal: what you talked about, what they care about, how you could help each other.",
-      filled: (f) => has(f.notes_summary),
     },
     {
       id: "form-submit",

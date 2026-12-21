@@ -6,7 +6,7 @@ import App from "../App";
 import { api } from "../api/client";
 import { AuthProvider } from "../context/AuthContext";
 import type { User } from "../types";
-import { STORAGE_KEY } from "./OnboardingContext";
+import { STORAGE_KEY, tourTiming } from "./OnboardingContext";
 import type { StepId } from "./steps";
 
 vi.mock("driver.js", () => import("../test/fakeDriver"));
@@ -68,6 +68,7 @@ const popoverTitle = (name: string) => screen.findByRole("heading", { name });
 
 beforeEach(() => {
   sessionStorage.clear();
+  tourTiming.pageChangeMs = 0;
   vi.mocked(api.listConnections).mockResolvedValue([]);
   vi.mocked(api.upcomingReminders).mockResolvedValue([]);
   vi.mocked(api.notificationSettings).mockResolvedValue({
@@ -148,29 +149,52 @@ describe("onboarding tour", () => {
     expect(await popoverTitle("This is Today")).toBeInTheDocument();
   });
 
-  it("won't leave the contact step without a name, email or LinkedIn", async () => {
+  it("won't leave the name step without a name", async () => {
+    me.mockResolvedValue(makeUser());
+    saveStep("form-name");
+    renderApp("/connections/new");
+    await popoverTitle("Who are they?");
+    expect(screen.getByText("To save someone you need at least a name.")).toBeInTheDocument();
+    expect(screen.getByText("Add a first or last name to continue.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+
+    await userEvent.type(screen.getByLabelText("First name"), "Grace");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Next" })).toBeEnabled());
+    expect(screen.queryByText("Add a first or last name to continue.")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await popoverTitle("What do they do?")).toBeInTheDocument();
+  });
+
+  it("lets optional steps go on with Next, empty or not", async () => {
     me.mockResolvedValue(makeUser());
     saveStep("form-contact");
     renderApp("/connections/new");
     await popoverTitle("How to reach them");
-    expect(screen.getByText("Add a name, email or LinkedIn to continue.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
-
-    await userEvent.type(screen.getByLabelText("Email"), "grace@example.com");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Next" })).toBeEnabled());
-    expect(screen.queryByText("Add a name, email or LinkedIn to continue.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Skip" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await popoverTitle("Where do things stand?")).toBeInTheDocument();
   });
 
-  it("shows Skip on optional steps until something is filled in", async () => {
+  it("labels each popover with its tab", async () => {
     me.mockResolvedValue(makeUser());
-    saveStep("form-work");
-    renderApp("/connections/new");
-    await popoverTitle("What do they do?");
-    expect(screen.getByRole("button", { name: "Skip" })).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText("Company"), "Navy");
-    expect(await screen.findByRole("button", { name: "Next" })).toBeInTheDocument();
+    saveStep("import", 5);
+    renderApp("/connections/import");
+    await popoverTitle("Bring in a spreadsheet");
+    expect(document.querySelector(".lt-tour-section")?.textContent).toBe("Import");
+  });
+
+  it("shows a People → Import card when switching tabs", async () => {
+    tourTiming.pageChangeMs = 300;
+    me.mockResolvedValue(makeUser());
+    saveStep("people-filters", 4);
+    renderApp("/connections");
+    await popoverTitle("Filter by where things stand");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText("Moving from People to Import")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Bring in a spreadsheet" })).not.toBeInTheDocument();
+    expect(await popoverTitle("Bring in a spreadsheet")).toBeInTheDocument();
+    expect(location).toBe("/connections/import");
+    await waitFor(() => expect(screen.queryByText("Moving from People to Import")).not.toBeInTheDocument());
   });
 
   it("asks about the first interaction and follow-up only for Connected people", async () => {

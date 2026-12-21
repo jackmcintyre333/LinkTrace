@@ -13,13 +13,20 @@ import { driver, type AllowedButtons, type Driver, type DriveStep, type PopoverD
 import { api } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import type { OnboardingOutcome } from "../types";
-import { buildSteps, type FormSnapshot, type StepId, type TourStep } from "./steps";
+import { PageChange } from "./PageChange";
+import { buildSteps, sectionFor, type FormSnapshot, type StepId, type TourStep } from "./steps";
 import { WelcomeModal } from "./WelcomeModal";
 
 export const STORAGE_KEY = "linktrace_onboarding";
 /** How long a step waits for its element before moving on without it. */
 export const ANCHOR_TIMEOUT_MS = 5000;
 const DESKTOP = "(min-width: 1024px)";
+/**
+ * The "People → Import" card between tabs: how long it stays up, and when the
+ * page underneath switches. Tests set it to 0 to skip the wait.
+ */
+export const tourTiming = { pageChangeMs: 1600 };
+const NAVIGATE_AT = 0.45;
 
 interface Saved {
   active: boolean;
@@ -153,6 +160,9 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
   // Esc can reach driver.js more than once; record the outcome only once.
   const finishedRef = useRef(false);
 
+  const [pageChange, setPageChange] = useState<{ from: string; to: string } | null>(null);
+  const pageChangeUntil = useRef(0);
+
   const destroyDriver = useCallback(() => {
     shownRef.current = null;
     driverRef.current?.destroy();
@@ -165,6 +175,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
       finishedRef.current = true;
       const at = Math.max(index, 0);
       destroyDriver();
+      setPageChange(null);
       setStepId(null);
       sessionStorage.removeItem(STORAGE_KEY);
       api
@@ -212,12 +223,11 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
   const dynamic = useCallback(
     (s: TourStep) => {
       const blocked = !!s.requires && !s.requires.check(form ?? {});
-      const optionalEmpty = !!s.filled && !s.filled(form ?? {});
       const disableButtons: AllowedButtons[] = [];
       if (blocked) disableButtons.push("next");
       if (index <= 1) disableButtons.push("previous");
       return {
-        nextBtnText: s.final ? "Finish" : optionalEmpty ? "Skip" : "Next",
+        nextBtnText: s.final ? "Finish" : "Next",
         disableButtons,
         instruction: blocked ? s.requires!.hint : "",
       };
@@ -237,8 +247,19 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     }
     if (step.route && pathname !== step.route) {
       destroyDriver();
-      navigate(step.route);
-      return;
+      const route = step.route;
+      const from = sectionFor(pathname);
+      const to = sectionFor(route);
+      const ms = tourTiming.pageChangeMs;
+      if (!from || !to || from === to || ms <= 0) {
+        navigate(route);
+        return;
+      }
+      // Moving to another tab: show the card, switch the page behind it.
+      setPageChange({ from, to });
+      pageChangeUntil.current = Date.now() + ms;
+      const timer = window.setTimeout(() => navigate(route), ms * NAVIGATE_AT);
+      return () => window.clearTimeout(timer);
     }
 
     const controller = new AbortController();
@@ -291,6 +312,13 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
           onPrevClick: () => actions.current.back(),
           onCloseClick: () => actions.current.skip(),
           onPopoverRender: (popover) => {
+            const section = sectionFor(step.route);
+            if (section && !popover.wrapper.querySelector(".lt-tour-section")) {
+              const label = document.createElement("p");
+              label.className = "lt-tour-section";
+              label.textContent = section;
+              popover.wrapper.insertBefore(label, popover.title);
+            }
             if (!step.final) addSkipLink(popover, () => actions.current.skip());
           },
         },
@@ -299,9 +327,19 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
       shownRef.current = step.id;
     };
 
-    if (names) void waitForAnchor(names, ANCHOR_TIMEOUT_MS, controller.signal).then(show);
-    else show(null);
-    return () => controller.abort();
+    // Hold the popover back until the page-change card has gone.
+    let wait: number | undefined;
+    const showAfterCard = (found: { name: string; el: Element } | null) => {
+      const delay = pageChangeUntil.current - Date.now();
+      if (delay <= 0) return show(found);
+      wait = window.setTimeout(() => show(found), delay);
+    };
+    if (names) void waitForAnchor(names, ANCHOR_TIMEOUT_MS, controller.signal).then(showAfterCard);
+    else showAfterCard(null);
+    return () => {
+      controller.abort();
+      window.clearTimeout(wait);
+    };
     // Re-run only when the step or page changes; form edits patch the popover below.
   }, [stepId, pathname, desktop]);
 
@@ -313,11 +351,19 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     driverRef.current.updatePopover(live);
   }, [liveKey]);
 
+  useEffect(() => {
+    if (!pageChange) return;
+    const timer = window.setTimeout(() => setPageChange(null), Math.max(0, pageChangeUntil.current - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [pageChange]);
+
   // Leaving the signed-in app (sign out) takes the overlay with it.
   useEffect(() => destroyDriver, [destroyDriver]);
 
   const startTour = useCallback(() => {
     destroyDriver();
+    setPageChange(null);
+    pageChangeUntil.current = 0;
     setForm(null);
     finishedRef.current = false;
     directionRef.current = 1;
@@ -336,6 +382,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
   return (
     <OnboardingContext.Provider value={value}>
       {children}
+      {pageChange && <PageChange {...pageChange} ms={tourTiming.pageChangeMs} />}
       {stepId === "welcome" && (
         <WelcomeModal
           onStart={() => {
