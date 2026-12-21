@@ -178,7 +178,7 @@ export function buildSteps(form: FormSnapshot | null): TourStep[] {
       anchors: ["form-linkedin"],
       title: "Let's add your first person",
       description:
-        "Think of someone you've met recently. If they're on LinkedIn, paste their profile link and we'll fill in what we can. If you don't have it, feel free to skip this for now and fill in the rest yourself.",
+        "Think of someone you've met recently. If they're on LinkedIn, paste their profile link and we'll fill in what we can. If you don't have it, feel free to click Next for now and fill in the rest yourself.",
     },
     {
       id: "form-name",
