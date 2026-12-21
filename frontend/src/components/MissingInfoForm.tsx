@@ -197,7 +197,7 @@ export function MissingInfoForm({
       {askDate && !becomingConnected && dateField}
 
       {becomingConnected && (
-        <div data-first-interaction className="scroll-mt-6 rounded-2xl bg-sunken p-5">
+        <div data-first-interaction className="scroll-mt-20 lg:scroll-mt-6 rounded-2xl bg-sunken p-5">
           <FirstInteractionFields
             value={first}
             onChange={setFirst}
