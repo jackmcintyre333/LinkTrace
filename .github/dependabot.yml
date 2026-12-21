@@ -28,8 +28,10 @@ updates:
       npm-minor-and-patch:
         update-types: [minor, patch]
 
-  # Base images. Python and Node stay on the versions CI tests with
-  # (setup-python 3.12, setup-node 22): upgrade those by hand, everywhere at once.
+  # Base images. The distroless and Chainguard runtimes are pinned by digest
+  # with no versioned tag, so these PRs are how their security fixes arrive.
+  # Debian and Node majors stay on what CI tests with (Debian 13's Python 3.13,
+  # setup-node 22): upgrade those by hand, everywhere at once.
   - package-ecosystem: docker
     directories: [/, /frontend]
     schedule:
@@ -38,8 +40,8 @@ updates:
       prefix: build
       include: scope
     ignore:
-      - dependency-name: python
-        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: debian
+        update-types: [version-update:semver-major]
       - dependency-name: node
         update-types: [version-update:semver-major]
 
