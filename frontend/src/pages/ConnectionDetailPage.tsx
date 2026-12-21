@@ -324,30 +324,29 @@ export function ConnectionDetailPage() {
                 />
                 <Detail label="Job title" value={connection.job_title} />
                 <Detail label="How you met" value={connection.source} />
+                {/* Free text runs the full width and wraps down the page. */}
+                <div className="min-w-0 px-5 py-3.5 sm:col-span-2 sm:border-t sm:border-line">
+                  <dt className="text-[13px] text-ink-3">
+                    General personal details
+                    <span className="ml-1.5 text-ink-3/80">· Save details about the person</span>
+                  </dt>
+                  <dd className="mt-1 text-sm leading-relaxed whitespace-pre-wrap">
+                    {connection.notes_summary ? (
+                      connection.notes_summary
+                    ) : missing.includes("notes_summary") ? (
+                      <span className="marked font-medium">Missing</span>
+                    ) : (
+                      <span className="text-ink-3">
+                        Nothing yet.{" "}
+                        <button type="button" onClick={() => setEditing(true)} className="link cursor-pointer">
+                          Add details
+                        </button>
+                      </span>
+                    )}
+                  </dd>
+                </div>
               </dl>
             </section>
-
-            {/* "A few gaps" already asks for notes when they're missing. */}
-            {!missing.includes("notes_summary") && (
-              <section aria-labelledby="notes-heading">
-                <h2 id="notes-heading" className="eyebrow">
-                  General personal details
-                </h2>
-                <p className="mt-1 mb-3 text-[13px] text-ink-3">Save details about the person</p>
-                {connection.notes_summary ? (
-                  <p className="border-l-2 border-mark pl-4 text-[15px] leading-relaxed whitespace-pre-wrap text-ink">
-                    {connection.notes_summary}
-                  </p>
-                ) : (
-                  <p className="text-sm text-ink-3">
-                    Nothing yet.{" "}
-                    <button type="button" onClick={() => setEditing(true)} className="link cursor-pointer">
-                      Add notes
-                    </button>
-                  </p>
-                )}
-              </section>
-            )}
         </div>
 
         <aside className="space-y-6 lg:sticky lg:top-10 lg:self-start">

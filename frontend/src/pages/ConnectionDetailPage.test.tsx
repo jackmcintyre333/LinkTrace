@@ -222,17 +222,17 @@ describe("ConnectionDetailPage", () => {
     },
   );
 
-  it("shows Notes with its subtext", async () => {
+  it("shows general personal details as the last row of Details", async () => {
     renderPage();
-    expect(await screen.findByText("Save details about the person")).toBeInTheDocument();
+    expect(await screen.findByText("General personal details")).toBeInTheDocument();
     expect(screen.getByText("Met at a conference")).toBeInTheDocument();
   });
 
-  it("leaves notes to the gaps box when they're missing", async () => {
+  it("marks general personal details missing while the gaps box asks for them", async () => {
     mocked.getConnection.mockResolvedValue(makeConnection({ notes_summary: null, missing_fields: ["notes_summary"] }));
     renderPage();
     expect(await screen.findByText("A few gaps")).toBeInTheDocument();
-    expect(screen.queryByText("Save details about the person")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add details" })).not.toBeInTheDocument();
   });
 
   it("keeps the gaps box below the timeline on wider screens", async () => {
