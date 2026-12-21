@@ -155,7 +155,7 @@ def test_soft_delete_hides_connection(client, auth_headers):
 
 def test_unauthenticated_requests_rejected(client):
     response = client.get("/connections")
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 def _history(client, auth_headers, connection_id):
