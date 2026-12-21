@@ -34,10 +34,45 @@ describe("MissingInfoForm follow-up", () => {
     await userEvent.click(screen.getByRole("radio", { name: "12 months" }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
+    // Counted from their connected date (1 Jun 2026), not today.
     expect(updateConnection).toHaveBeenCalledWith("c1", {
       status: "connected",
-      next_followup_at: nineAmIn(360),
+      next_followup_at: new Date(2027, 5, 1, 9).toISOString(),
     });
+  });
+
+  it("counts from the connected date it asks for, due now if that's passed", async () => {
+    render(
+      <MissingInfoForm
+        connection={makeConnection({ status: "unknown", connected_on: null, missing_fields: ["status", "connected_on"] })}
+        submitLabel="Save"
+        onSaved={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "Connected" }));
+    await userEvent.type(screen.getByLabelText("When you connected"), "2026-10-15");
+    await userEvent.click(screen.getByRole("radio", { name: "1 month" }));
+    expect(screen.getByText("That date has passed, so this follow-up will be due now.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateConnection).toHaveBeenCalledWith("c1", {
+      status: "connected",
+      connected_on: "2026-10-15",
+      next_followup_at: new Date(2026, 10, 15, 9).toISOString(),
+    });
+  });
+
+  it("counts from today when no connected date is known yet", async () => {
+    render(
+      <MissingInfoForm
+        connection={makeConnection({ status: "unknown", connected_on: null, missing_fields: ["status", "connected_on"] })}
+        submitLabel="Save"
+        onSaved={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "Connected" }));
+    await userEvent.click(screen.getByRole("radio", { name: "3 months" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(updateConnection).toHaveBeenCalledWith("c1", { status: "connected", next_followup_at: nineAmIn(90) });
   });
 
   it("sends null for no reminder", async () => {
@@ -79,7 +114,7 @@ describe("MissingInfoForm follow-up", () => {
     expect(updateConnection).toHaveBeenCalledWith("c1", {
       status: "connected",
       connected_on: "2026-01-10",
-      next_followup_at: new Date(2026, 6, 9, 9).toISOString(),
+      next_followup_at: new Date(2026, 6, 10, 9).toISOString(),
       first_interaction: {
         interaction_type: "linkedin",
         outreach_method: null,

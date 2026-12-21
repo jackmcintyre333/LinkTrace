@@ -6,12 +6,11 @@ grid with a mapping the user changed; ``commit_import`` re-checks whatever rows
 the client sends back and creates them one by one.
 """
 
-import calendar
 import csv
 import io
 import re
 from collections.abc import Callable
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime
 from uuid import UUID
 
 from email_validator import EmailNotValidError, validate_email
@@ -35,6 +34,7 @@ from app.schemas.spreadsheet_import import (
 )
 from app.services.connection import create_connection, list_connections
 from app.services.linkedin_enrichment import normalize_linkedin_url, validate_linkedin_url
+from app.services.reminder import add_months, day_time
 
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
 HEADER_SCAN_ROWS = 10
@@ -549,18 +549,6 @@ def remap(
     return ImportPreviewResponse(headers=headers, cells=cells, row_numbers=row_numbers, mapping=mapping, rows=rows)
 
 
-def _history_time(day: date, now: datetime) -> datetime:
-    # Noon UTC keeps the date on the same calendar day in US and European
-    # time zones; capping at now stops "today" from landing in the future.
-    return min(datetime.combine(day, time(12), tzinfo=UTC), now)
-
-
-def _add_months(when: datetime, months: int) -> datetime:
-    years, month_index = divmod(when.month - 1 + months, 12)
-    year, month = when.year + years, month_index + 1
-    return when.replace(year=year, month=month, day=min(when.day, calendar.monthrange(year, month)[1]))
-
-
 def _payload_for(
     row: ImportRow,
     default_date: date,
@@ -574,13 +562,14 @@ def _payload_for(
     default date, which then counts as the connected date too), with a
     follow-up ``followup_months`` later; past follow-ups are due now.
     """
-    when = _history_time(row.connected_at or default_date, now)
     fields = row.model_dump(exclude={"row_number", "connected_at", "interaction_type"})
     if row.status != ConnectionStatus.CONNECTED:
-        return ConnectionCreate(**fields), when
+        # Not connected: the default date doesn't apply; they were added now.
+        return ConnectionCreate(**fields), now
+    when = day_time(row.connected_at or default_date, now)
     payload = ConnectionCreate(
         **fields,
-        next_followup_at=_add_months(when, followup_months) if followup_months else None,
+        next_followup_at=add_months(when, followup_months) if followup_months else None,
         first_interaction=FirstInteraction(
             interaction_type=row.interaction_type or interaction_type,
             outreach_method=IMPORTED_OUTREACH_METHOD,

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { formatDate } from "../lib/utils";
 import type { Interaction, InteractionType } from "../types";
 import { Icon } from "./Icon";
@@ -35,6 +35,23 @@ export function chronological(interactions: Interaction[]): Interaction[] {
 export const prefersReducedMotion = () =>
   typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
+/** Below Tailwind's `sm` breakpoint (40rem). False where matchMedia is missing (tests, SSR). */
+const SMALL_QUERY = "(max-width: 39.99rem)";
+export function useIsSmallScreen(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const mq = typeof window !== "undefined" ? window.matchMedia?.(SMALL_QUERY) : undefined;
+      mq?.addEventListener?.("change", onChange);
+      return () => mq?.removeEventListener?.("change", onChange);
+    },
+    () => typeof window !== "undefined" && !!window.matchMedia?.(SMALL_QUERY)?.matches,
+    () => false,
+  );
+}
+
+/** How many recent entries the vertical (small-screen) list shows before "Show all". */
+export const COLLAPSED_COUNT = 5;
+
 interface TimelineProps {
   /** Oldest first. */
   interactions: Interaction[];
@@ -51,14 +68,29 @@ export function Timeline({ interactions, selectedId, onSelect, onLog }: Timeline
   const bandRef = useRef<HTMLDivElement>(null);
   const hasLogged = interactions.some((i) => !isSystemEntry(i));
 
-  // Keep the selected item in view inside the band (never scrolls the page).
+  const small = useIsSmallScreen();
+  const [showAll, setShowAll] = useState(false);
+  const scrolledOnce = useRef(false);
+
+  // Keep the selected item centred in the band. Only the band scrolls, never the page.
+  // Measure against the band itself: the item's offsetParent is its own <li>.
   useEffect(() => {
     const band = bandRef.current;
     if (!band || !selectedId) return;
     const el = band.querySelector<HTMLElement>(`[data-id="${selectedId}"]`);
     if (!el || band.scrollWidth <= band.clientWidth) return;
-    const left = el.offsetLeft - (band.clientWidth - el.offsetWidth) / 2;
-    band.scrollTo?.({ left, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    const bandBox = band.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    const max = band.scrollWidth - band.clientWidth;
+    const left = Math.min(
+      max,
+      Math.max(0, band.scrollLeft + box.left - bandBox.left - (band.clientWidth - box.width) / 2),
+    );
+    // Jump on first paint; glide afterwards (unless reduced motion).
+    const smooth = scrolledOnce.current && !prefersReducedMotion();
+    scrolledOnce.current = true;
+    if (typeof band.scrollTo === "function") band.scrollTo({ left, behavior: smooth ? "smooth" : "auto" });
+    else band.scrollLeft = left;
   }, [selectedId, interactions]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLOListElement>) => {
@@ -91,13 +123,23 @@ export function Timeline({ interactions, selectedId, onSelect, onLog }: Timeline
     bandRef.current?.querySelector<HTMLElement>(`[data-id="${id}"]`)?.focus();
   };
 
-  // Roving tab stop: only the selected item (or the first) is in the tab order.
-  const tabStop = interactions.some((i) => i.id === selectedId) ? selectedId : interactions[0]?.id;
+  // Small screens: only the most recent entries until "Show all" (or a hidden item is selected).
+  const selectedIndex = interactions.findIndex((i) => i.id === selectedId);
+  const hiddenCount = Math.max(0, interactions.length - COLLAPSED_COUNT);
+  const collapsed = small && !showAll && hiddenCount > 0 && (selectedIndex < 0 || selectedIndex >= hiddenCount);
+  const visible = collapsed ? interactions.slice(hiddenCount) : interactions;
+  // Roving tab stop: only the selected item (or the first shown) is in the tab order.
+  const tabStop = visible.some((i) => i.id === selectedId) ? selectedId : visible[0]?.id;
 
   return (
     <div ref={bandRef} className="timeline-band">
+      {collapsed && (
+        <button type="button" onClick={() => setShowAll(true)} className="timeline-show-all link">
+          Show all {interactions.length}
+        </button>
+      )}
       <ol className="timeline" aria-label="Interactions, oldest first" onKeyDown={handleKeyDown}>
-        {interactions.map((i) => {
+        {visible.map((i) => {
           const selected = i.id === selectedId;
           const common = {
             type: "button" as const,

@@ -1,9 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Interaction } from "../types";
-import { chronological, Timeline } from "./Timeline";
+import { chronological, COLLAPSED_COUNT, Timeline } from "./Timeline";
 
 function makeInteraction(overrides: Partial<Interaction> = {}): Interaction {
   return {
@@ -89,5 +89,99 @@ describe("Timeline", () => {
     render(<Timeline interactions={[fromApi[2]]} selectedId="added" onSelect={() => {}} onLog={() => {}} />);
     expect(screen.getByText(/Nothing logged yet/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Log" })).toBeInTheDocument();
+  });
+
+  describe("band scrolling", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    // Fake layout: 100px-wide items, 20px apart, in a 300px band whose box starts at x=50.
+    function layout(band: HTMLElement, scrollLeft: number) {
+      Object.defineProperty(band, "clientWidth", { configurable: true, value: 300 });
+      Object.defineProperty(band, "scrollWidth", { configurable: true, value: 1000 });
+      band.scrollLeft = scrollLeft;
+      band.getBoundingClientRect = () => ({ left: 50, width: 300 }) as DOMRect;
+      band.querySelectorAll<HTMLElement>("[data-id]").forEach((el, index) => {
+        // Each item's <li> is its offsetParent, so offsetLeft would be 0 here.
+        Object.defineProperty(el, "offsetLeft", { configurable: true, value: 0 });
+        el.getBoundingClientRect = () => ({ left: 50 + index * 120 - band.scrollLeft, width: 100 }) as DOMRect;
+      });
+    }
+
+    const many = Array.from({ length: 8 }, (_, n) =>
+      makeInteraction({ id: `i${n}`, interaction_date: `2026-0${n + 1}-01T12:00:00Z` }),
+    );
+
+    it("centres the selected item relative to the band, whatever it is scrolled to", () => {
+      const { container, rerender } = render(
+        <Timeline interactions={many} selectedId={null} onSelect={() => {}} onLog={() => {}} />,
+      );
+      const band = container.querySelector<HTMLElement>(".timeline-band")!;
+      const scrollTo = vi.fn();
+      band.scrollTo = scrollTo as typeof band.scrollTo;
+
+      layout(band, 0);
+      rerender(<Timeline interactions={many} selectedId="i7" onSelect={() => {}} onLog={() => {}} />);
+      // Item 7 sits at content x=840; centring a 100px item in 300px → 840 - 100 = 740 → clamped to 700.
+      expect(scrollTo).toHaveBeenLastCalledWith({ left: 700, behavior: "auto" });
+
+      layout(band, 700);
+      rerender(<Timeline interactions={many} selectedId="i4" onSelect={() => {}} onLog={() => {}} />);
+      // Item 4 at content x=480 → 480 - 100 = 380, independent of the current scrollLeft.
+      expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ left: 380 }));
+
+      layout(band, 380);
+      rerender(<Timeline interactions={many} selectedId="i0" onSelect={() => {}} onLog={() => {}} />);
+      expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ left: 0 }));
+    });
+
+    it("sets scrollLeft directly where scrollTo is missing", () => {
+      const { container, rerender } = render(
+        <Timeline interactions={many} selectedId={null} onSelect={() => {}} onLog={() => {}} />,
+      );
+      const band = container.querySelector<HTMLElement>(".timeline-band")!;
+      (band as { scrollTo?: unknown }).scrollTo = undefined;
+      layout(band, 0);
+      rerender(<Timeline interactions={many} selectedId="i5" onSelect={() => {}} onLog={() => {}} />);
+      expect(band.scrollLeft).toBe(500); // 600 - 100
+    });
+  });
+
+  describe("on a small screen", () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const small = () =>
+      vi.stubGlobal(
+        "matchMedia",
+        vi.fn((query: string) => ({
+          matches: query.includes("max-width"),
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        })),
+      );
+    const many = Array.from({ length: 8 }, (_, n) =>
+      makeInteraction({ id: `i${n}`, message: `Note ${n}`, interaction_date: `2026-0${n + 1}-01T12:00:00Z` }),
+    );
+
+    it("shows the most recent entries until Show all", async () => {
+      small();
+      render(<Timeline interactions={many} selectedId="i7" onSelect={() => {}} onLog={() => {}} />);
+      expect(items()).toHaveLength(COLLAPSED_COUNT);
+      expect(screen.queryByText("Note 2")).not.toBeInTheDocument();
+      expect(screen.getByText("Note 3")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Show all 8" }));
+      expect(items()).toHaveLength(8);
+      expect(screen.queryByRole("button", { name: /Show all/ })).not.toBeInTheDocument();
+    });
+
+    it("shows everything when an older entry is selected", () => {
+      small();
+      render(<Timeline interactions={many} selectedId="i1" onSelect={() => {}} onLog={() => {}} />);
+      expect(items()).toHaveLength(8);
+    });
+
+    it("doesn't collapse on wider screens", () => {
+      render(<Timeline interactions={many} selectedId="i7" onSelect={() => {}} onLog={() => {}} />);
+      expect(items()).toHaveLength(8);
+      expect(screen.queryByRole("button", { name: /Show all/ })).not.toBeInTheDocument();
+    });
   });
 });

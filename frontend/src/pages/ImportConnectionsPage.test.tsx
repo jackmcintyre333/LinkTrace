@@ -102,6 +102,8 @@ describe("ImportConnectionsPage", () => {
 
     await userEvent.selectOptions(status, "connected");
     expect(screen.queryByText(conflictMessage)).not.toBeInTheDocument();
+    // Fixing the error ticks the row again.
+    expect(screen.getByLabelText("Include row 4")).toBeChecked();
 
     // A new conflict made in the table is flagged too.
     await userEvent.selectOptions(screen.getByLabelText("Status, row 2"), "not_connected");
@@ -109,5 +111,16 @@ describe("ImportConnectionsPage", () => {
     expect(
       within(table).getByText(/Has a connected date but status says Not connected/),
     ).toBeInTheDocument();
+  });
+
+  it("hides the connected-people options when no connected row is selected", async () => {
+    previewImport.mockResolvedValue({
+      ...preview,
+      rows: [row({ status: "unknown", connected_at: null }), row({ row_number: 3, status: "not_connected", connected_at: null })],
+    });
+    await upload();
+    expect(screen.queryByRole("heading", { name: "For the people you're connected with" })).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Status, row 2"), "connected");
+    expect(screen.getByRole("heading", { name: "For the people you're connected with" })).toBeInTheDocument();
   });
 });

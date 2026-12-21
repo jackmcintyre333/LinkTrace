@@ -29,7 +29,7 @@ images:
 configMapGenerator:
   - name: api-config
     literals:
-      - FOLLOWUP_DAYS=180
+      - FOLLOWUP_MONTHS=6
       - CORS_ORIGINS=http://localhost
       - APP_BASE_URL=http://localhost
       - EMAIL_FROM=LinkTrace <onboarding@resend.dev>

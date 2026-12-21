@@ -5,6 +5,8 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
+from app.services.reminder import add_months
+
 
 def _at(value: str | None) -> datetime | None:
     if value is None:
@@ -365,7 +367,7 @@ def test_first_interaction_on_create_defaults_followup_from_its_date(client, aut
         status="connected",
         first_interaction={"interaction_type": "call", "interaction_date": _days_ago(10).isoformat()},
     )
-    assert _at(connection["next_followup_at"]) == _days_ago(10) + timedelta(days=180)
+    assert _at(connection["next_followup_at"]) == add_months(_days_ago(10), 6)
 
 
 def test_first_interaction_needs_connected(client, auth_headers):
@@ -515,3 +517,101 @@ def test_import_followup_months_must_be_an_allowed_value(client, auth_headers, m
         json={"rows": [], "default_date": "2025-09-01", "followup_months": months},
     )
     assert response.status_code == 422
+
+
+# --- Iteration 2 -------------------------------------------------------------
+
+
+def test_older_interaction_leaves_the_followup_alone(client, auth_headers):
+    connection = _create(client, auth_headers, status="connected")
+    _log(client, auth_headers, connection["id"], _days_ago(2))
+    followup = _get(client, auth_headers, connection["id"])["next_followup_at"]
+    soon = (datetime.now(UTC) + timedelta(days=20)).isoformat()
+
+    for fields in ({}, {"followup_reminder_date": soon}, {"clear_followup": True}):
+        entry = _log(client, auth_headers, connection["id"], _days_ago(10), **fields).json()
+        assert entry["followup_reminder_date"] is None
+        assert _get(client, auth_headers, connection["id"])["next_followup_at"] == followup
+
+    # Same day as the latest one is not older: it reschedules.
+    _log(client, auth_headers, connection["id"], _days_ago(2) - timedelta(hours=1), followup_reminder_date=soon)
+    assert _at(_get(client, auth_headers, connection["id"])["next_followup_at"]) == _at(soon)
+
+
+def test_older_interaction_still_connects_and_moves_connected_on(client, auth_headers):
+    connection = _create(client, auth_headers, status="pending")
+    _log(client, auth_headers, connection["id"], _days_ago(3), set_connection_followup=False)
+    entry = _log(client, auth_headers, connection["id"], _days_ago(30)).json()
+    assert (entry["status_from"], entry["status_to"]) == ("pending", "connected")
+    refreshed = _get(client, auth_headers, connection["id"])
+    assert refreshed["status"] == "connected"
+    assert refreshed["connected_on"] == _days_ago(30).date().isoformat()
+    assert refreshed["next_followup_at"] is None
+
+
+def test_add_months_is_calendar_months_clamped_to_month_end():
+    assert add_months(datetime(2025, 8, 31, 9, tzinfo=UTC), 6) == datetime(2026, 2, 28, 9, tzinfo=UTC)
+    assert add_months(datetime(2023, 11, 30, tzinfo=UTC), 3) == datetime(2024, 2, 29, tzinfo=UTC)
+    assert add_months(datetime(2025, 1, 15, tzinfo=UTC), 12) == datetime(2026, 1, 15, tzinfo=UTC)
+
+
+def _noon(day: date) -> datetime:
+    return datetime(day.year, day.month, day.day, 12, tzinfo=UTC)
+
+
+def test_connected_without_interaction_counts_from_connected_date(client, auth_headers):
+    recent = date.today() - timedelta(days=20)
+    created = _create(client, auth_headers, status="connected", connected_on=recent.isoformat())
+    assert _at(created["next_followup_at"]) == add_months(_noon(recent), 6)
+    old = _create(client, auth_headers, first_name="Bo", status="connected", connected_on="2024-01-01")
+    assert _close_to_now(old["next_followup_at"])  # past -> due now
+
+    pending = _create(client, auth_headers, first_name="Cy", status="pending")
+    updated = client.put(
+        f"/connections/{pending['id']}",
+        headers=auth_headers,
+        json={"status": "connected", "connected_on": recent.isoformat()},
+    ).json()
+    assert _at(updated["next_followup_at"]) == add_months(_noon(recent), 6)
+
+
+def test_connected_marker_matches_user_supplied_connected_on(client, auth_headers):
+    created = _create(client, auth_headers, status="connected", connected_on="2025-10-15")
+    assert _at(_history(client, auth_headers, created["id"])[0]["interaction_date"]) == _noon(date(2025, 10, 15))
+
+    # Review walkthrough / gaps form: status switched with a connected date.
+    pending = _create(client, auth_headers, first_name="Ulf")
+    client.put(
+        f"/connections/{pending['id']}",
+        headers=auth_headers,
+        json={"status": "connected", "connected_on": "2025-10-15", "next_followup_at": None},
+    )
+    history = _history(client, auth_headers, pending["id"])
+    marker = next(h for h in history if h["status_to"] == "connected")
+    assert _at(marker["interaction_date"]) == _noon(date(2025, 10, 15))
+    assert _get(client, auth_headers, pending["id"])["connected_on"] == "2025-10-15"
+
+    # No connected date given: it's today and the marker is now.
+    other = _create(client, auth_headers, first_name="Vi", status="pending")
+    client.put(f"/connections/{other['id']}", headers=auth_headers, json={"status": "connected"})
+    assert _close_to_now(_history(client, auth_headers, other["id"])[0]["interaction_date"])
+
+
+def test_deleting_connecting_interaction_dates_marker_at_earlier_connected_on(client, auth_headers):
+    connection = _create(client, auth_headers, status="pending")
+    connecting = _log(client, auth_headers, connection["id"], _days_ago(5)).json()
+    _log(client, auth_headers, connection["id"], datetime(2025, 8, 1, 15, tzinfo=UTC))  # connected_on -> Aug 1
+    assert _get(client, auth_headers, connection["id"])["connected_on"] == "2025-08-01"
+
+    assert _delete(client, auth_headers, connection["id"], connecting["id"]).status_code == 204
+    marker = next(h for h in _history(client, auth_headers, connection["id"]) if h["status_to"] == "connected")
+    assert marker["interaction_type"] == "status_change"
+    assert _at(marker["interaction_date"]) == _noon(date(2025, 8, 1))
+
+
+def test_import_not_connected_rows_are_added_now(client, auth_headers):
+    rows = [{"row_number": 2, "first_name": "Nora", "status": "not_connected"}]
+    _commit(client, auth_headers, rows)  # default_date 2025-09-01 applies to connected rows only
+    nora = client.get("/connections", headers=auth_headers).json()[0]
+    history = _history(client, auth_headers, nora["id"])
+    assert len(history) == 1 and _close_to_now(history[0]["interaction_date"])

@@ -70,7 +70,7 @@ describe("FollowUpCard", () => {
     await userEvent.click(screen.getByRole("button", { name: "Set follow-up" }));
     expect(screen.getByRole("radio", { name: "6 months" })).toBeChecked();
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(updateConnection).toHaveBeenCalledWith("c1", { next_followup_at: nineAmIn(180) });
+    expect(updateConnection).toHaveBeenCalledWith("c1", { next_followup_at: nineAmIn(181) }); // 6 calendar months: Jan 15 → Jul 15
   });
 
   it("shows the error and stays open when saving fails", async () => {

@@ -27,13 +27,17 @@ export function initialFirstInteraction(
 
 /**
  * The request fields for someone becoming connected: the first interaction (if
- * logged) and the follow-up, counted from the interaction date. Returns an
+ * logged) and the follow-up, counted from the interaction date, or for "No
+ * interaction yet" from `connectedDay` (YYYY-MM-DD; today if empty). Returns an
  * error message instead when something still needs picking.
  */
-export function firstInteractionChanges(value: FirstInteractionValue): ConnectionUpdate | string {
+export function firstInteractionChanges(
+  value: FirstInteractionValue,
+  connectedDay?: string | null,
+): ConnectionUpdate | string {
   const { mode, draft, followup } = value;
   if (mode === "log" && !draft.day) return "Pick the date it happened.";
-  const next_followup_at = followupIso(followup, mode === "log" ? draft.day : undefined);
+  const next_followup_at = followupIso(followup, followupAnchor(value, connectedDay));
   if (next_followup_at === undefined) return "Pick a follow-up date.";
   if (mode === "none") return { next_followup_at };
   return {
@@ -47,15 +51,22 @@ export function firstInteractionChanges(value: FirstInteractionValue): Connectio
   };
 }
 
+/** The day presets count from: the interaction's, or when they connected. */
+function followupAnchor(value: FirstInteractionValue, connectedDay?: string | null): string {
+  return (value.mode === "log" ? value.draft.day : connectedDay) ?? "";
+}
+
 interface FirstInteractionFieldsProps {
   value: FirstInteractionValue;
   onChange: (value: FirstInteractionValue) => void;
   /** Shown for "No interaction yet", above the follow-up: e.g. "When you connected". */
   noInteraction?: ReactNode;
+  /** YYYY-MM-DD the follow-up counts from for "No interaction yet". Default today. */
+  connectedDay?: string | null;
 }
 
 /** Asked whenever someone becomes connected: log how, or just note the date. */
-export function FirstInteractionFields({ value, onChange, noInteraction }: FirstInteractionFieldsProps) {
+export function FirstInteractionFields({ value, onChange, noInteraction, connectedDay }: FirstInteractionFieldsProps) {
   const id = useId();
   return (
     <div className="space-y-5">
@@ -79,7 +90,7 @@ export function FirstInteractionFields({ value, onChange, noInteraction }: First
       <FollowupPicker
         value={value.followup}
         onChange={(followup) => onChange({ ...value, followup })}
-        anchor={value.mode === "log" ? value.draft.day : undefined}
+        anchor={followupAnchor(value, connectedDay)}
       />
     </div>
   );

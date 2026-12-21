@@ -43,12 +43,14 @@ export function MissingInfoForm({ connection, submitLabel, onSaved, actions }: M
   // Becoming connected here asks about the first interaction and the follow-up.
   const becomingConnected = status === "connected" && connection.status !== "connected";
   const logging = becomingConnected && first.mode === "log";
-  const firstChanges = becomingConnected ? firstInteractionChanges(first) : {};
 
   // Choosing "Connected" here also asks when, if we don't know yet. A logged
   // interaction's date is used instead.
   const askDate =
     !logging && (missing.includes("connected_on") || (status === "connected" && !connection.connected_on));
+  // "No interaction yet" counts the follow-up from when they connected.
+  const connectedDay = askDate ? connectedOn : connection.connected_on;
+  const firstChanges = becomingConnected ? firstInteractionChanges(first, connectedDay) : {};
 
   const changes: ConnectionUpdate = {};
   if (status) changes.status = status;
@@ -133,7 +135,12 @@ export function MissingInfoForm({ connection, submitLabel, onSaved, actions }: M
 
       {becomingConnected && (
         <div className="rounded-2xl bg-sunken p-5">
-          <FirstInteractionFields value={first} onChange={setFirst} noInteraction={askDate && dateField} />
+          <FirstInteractionFields
+            value={first}
+            onChange={setFirst}
+            noInteraction={askDate && dateField}
+            connectedDay={connectedDay}
+          />
         </div>
       )}
 

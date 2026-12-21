@@ -88,7 +88,7 @@ export function ConnectionForm({
     const data: ConnectionCreate = { ...form };
     delete data.next_followup_at;
     if (becomingConnected) {
-      const changes = firstInteractionChanges(first);
+      const changes = firstInteractionChanges(first, form.connected_on);
       if (typeof changes === "string") {
         setError(changes);
         return;
@@ -211,7 +211,7 @@ export function ConnectionForm({
         </div>
         {becomingConnected ? (
           <div className="rounded-2xl bg-sunken p-5 sm:col-span-2">
-            <FirstInteractionFields value={first} onChange={setFirst} noInteraction={connectedOnField} />
+            <FirstInteractionFields value={first} onChange={setFirst} noInteraction={connectedOnField} connectedDay={form.connected_on} />
           </div>
         ) : (
           form.status === "connected" && connectedOnField

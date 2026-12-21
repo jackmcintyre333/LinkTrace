@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent, type Ref } from "react";
 import { DEFAULT_FOLLOWUP, followupIso, localDay, whenIso, type FollowupValue } from "../lib/followup";
+import { formatDay } from "../lib/utils";
 import type { Interaction, InteractionCreate, LoggableInteractionType } from "../types";
 import { FollowupPicker } from "./FollowupPicker";
 import { Alert, Choice } from "./ui";
@@ -103,6 +104,10 @@ interface InteractionFormProps {
   willConnect?: boolean;
   /** Focus target for "+ Log": the selected interaction type. */
   autoFocusRef?: Ref<HTMLDivElement>;
+  /** YYYY-MM-DD local day of the newest interaction. Logging an older one leaves the follow-up alone. */
+  latestInteractionDay?: string;
+  /** The connection's current follow-up (ISO), shown when it's left alone. */
+  currentFollowup?: string | null;
 }
 
 function draftFrom(initial: Interaction): InteractionDraft {
@@ -122,12 +127,18 @@ export function InteractionForm({
   personFirstName,
   willConnect = false,
   autoFocusRef,
+  latestInteractionDay,
+  currentFollowup,
 }: InteractionFormProps) {
   const editing = !!initial;
   const [draft, setDraft] = useState<InteractionDraft>(() => (initial ? draftFrom(initial) : emptyDraft()));
   const [followup, setFollowup] = useState<FollowupValue>(DEFAULT_FOLLOWUP);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Bumped after a save so When goes back to Today.
+  const [resetKey, setResetKey] = useState(0);
+  // The server ignores the follow-up for an interaction older than the newest one.
+  const older = !editing && !!latestInteractionDay && !!draft.day && draft.day < latestInteractionDay;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -144,7 +155,9 @@ export function InteractionForm({
       message: draft.message.trim() || null,
       interaction_date,
     };
-    if (!editing) {
+    if (!editing && older) {
+      Object.assign(data, { direction: "outbound", set_connection_followup: true });
+    } else if (!editing) {
       const when = followupIso(followup, draft.day);
       if (when === undefined) {
         setError("Pick a follow-up date.");
@@ -164,6 +177,7 @@ export function InteractionForm({
       if (!editing) {
         setDraft(emptyDraft());
         setFollowup(DEFAULT_FOLLOWUP);
+        setResetKey((k) => k + 1);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save interaction");
@@ -184,10 +198,18 @@ export function InteractionForm({
         }}
         className="space-y-5 outline-none"
       >
-        <InteractionFields value={draft} onChange={setDraft} />
+        <InteractionFields key={resetKey} value={draft} onChange={setDraft} />
       </div>
 
-      {!editing && (
+      {!editing && older && (
+        <p className="hint">
+          {currentFollowup
+            ? `Your follow-up stays on ${formatDay(localDay(new Date(currentFollowup)))}.`
+            : "No follow-up is scheduled."}
+        </p>
+      )}
+
+      {!editing && !older && (
         <FollowupPicker
           value={followup}
           onChange={setFollowup}

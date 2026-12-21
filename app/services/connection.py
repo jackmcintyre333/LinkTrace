@@ -13,8 +13,13 @@ from app.schemas.connection import (
     ConnectionUpdate,
 )
 from app.schemas.followup import due_now_if_past
-from app.services.interaction import RuleViolation, add_connecting_interaction, record_status_change
-from app.services.reminder import default_followup_date
+from app.services.interaction import (
+    RuleViolation,
+    add_connecting_interaction,
+    connected_marker_date,
+    record_status_change,
+)
+from app.services.reminder import day_time, default_followup_date
 
 
 def _normalize_url(url: str | None) -> str | None:
@@ -83,6 +88,10 @@ def create_connection(
     first = payload.first_interaction
     if first is not None:
         added_at = first.interaction_date or datetime.now(UTC)
+    elif added_at is None and payload.status == ConnectionStatus.CONNECTED and payload.connected_on:
+        # Connected with no interaction: history and follow-up count from the
+        # connected date the user gave.
+        added_at = day_time(payload.connected_on)
     if "next_followup_at" in payload.model_fields_set:
         connection.next_followup_at = payload.next_followup_at  # None = no reminder
     elif payload.status == ConnectionStatus.CONNECTED:
@@ -149,7 +158,8 @@ def update_connection(
     becomes_connected = new_status == connected and previous_status != connected
     if becomes_connected and connection.next_followup_at is None and "next_followup_at" not in data:
         # An explicit null means no reminder.
-        anchor = (first.interaction_date if first else None) or datetime.now(UTC)
+        # Count from the interaction, else the connected date, else now.
+        anchor = (first.interaction_date if first else None) or connected_marker_date(connection) or datetime.now(UTC)
         connection.next_followup_at = due_now_if_past(default_followup_date(anchor))
     if becomes_connected and connection.connected_on is None:
         connection.connected_on = datetime.now(UTC).date()
@@ -166,7 +176,8 @@ def update_connection(
             message=first.message,
         )
     elif new_status != previous_status:
-        record_status_change(db, connection, previous_status, new_status)
+        when = connected_marker_date(connection) if new_status == connected else None
+        record_status_change(db, connection, previous_status, new_status, when=when)
 
     db.commit()
     db.refresh(connection)

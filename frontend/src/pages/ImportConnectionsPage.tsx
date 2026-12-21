@@ -191,7 +191,17 @@ export function ImportConnectionsPage() {
   }
 
   function updateRow(index: number, changes: Partial<EditableRow>) {
-    setRows((current) => current.map((r, i) => (i === index ? { ...r, ...changes } : r)));
+    setRows((current) =>
+      current.map((r, i) => {
+        if (i !== index) return r;
+        const next = { ...r, ...changes };
+        // Fixing the error that unticked a row ticks it again.
+        if (!("include" in changes) && hasError(r) && !hasError(next) && next.duplicate_of === null) {
+          next.include = true;
+        }
+        return next;
+      }),
+    );
   }
 
   function handleCommit() {
@@ -304,53 +314,55 @@ export function ImportConnectionsPage() {
             </ul>
           </section>
 
-          <section className="card space-y-6 p-5 sm:p-6" aria-labelledby="batch-heading">
-            <div className="space-y-1.5">
-              <h2 id="batch-heading" className="font-display text-xl font-medium">
-                For the people you're connected with
-              </h2>
-              <p className="text-sm text-pretty text-ink-2">
-                Each connected person ({connectedCount} selected) gets one interaction on the day you
-                connected, so their timeline starts there. You can change the type for a single row
-                in the table below.
-              </p>
-            </div>
-            <Choice
-              name="batch-interaction-type"
-              compact
-              legend="How did you connect with these people?"
-              value={batchType}
-              options={INTERACTION_TYPES}
-              onChange={setBatchType}
-            />
-            <Choice
-              name="batch-followup"
-              compact
-              legend="Remind me in"
-              value={followupMonths}
-              options={FOLLOWUP_MONTH_OPTIONS}
-              onChange={setFollowupMonths}
-              hint={
-                followupMonths === "none"
-                  ? "No reminders will be sent."
-                  : "Counted from each person's connected date. If that's already passed, the follow-up is due now."
-              }
-            />
-            <div>
-              <label htmlFor="default-date" className="label">
-                Connected date for rows without one
-              </label>
-              <input
-                id="default-date"
-                type="date"
-                max={todayIso()}
-                value={defaultDate}
-                onChange={(e) => setDefaultDate(e.target.value || todayIso())}
-                className="input max-w-xs"
+          {connectedCount > 0 && (
+            <section className="card space-y-6 p-5 sm:p-6" aria-labelledby="batch-heading">
+              <div className="space-y-1.5">
+                <h2 id="batch-heading" className="font-display text-xl font-medium">
+                  For the people you're connected with
+                </h2>
+                <p className="text-sm text-pretty text-ink-2">
+                  Each connected person ({connectedCount} selected) gets one interaction on the day you
+                  connected, so their timeline starts there. You can change the type for a single row
+                  in the table below.
+                </p>
+              </div>
+              <Choice
+                name="batch-interaction-type"
+                compact
+                legend="How did you connect with these people?"
+                value={batchType}
+                options={INTERACTION_TYPES}
+                onChange={setBatchType}
               />
-              <p className="hint">Used as their connected date and the date of their interaction.</p>
-            </div>
-          </section>
+              <Choice
+                name="batch-followup"
+                compact
+                legend="Remind me in"
+                value={followupMonths}
+                options={FOLLOWUP_MONTH_OPTIONS}
+                onChange={setFollowupMonths}
+                hint={
+                  followupMonths === "none"
+                    ? "No reminders will be sent."
+                    : "Counted from each person's connected date. If that's already passed, the follow-up is due now."
+                }
+              />
+              <div>
+                <label htmlFor="default-date" className="label">
+                  Connected date for rows without one
+                </label>
+                <input
+                  id="default-date"
+                  type="date"
+                  max={todayIso()}
+                  value={defaultDate}
+                  onChange={(e) => setDefaultDate(e.target.value || todayIso())}
+                  className="input max-w-xs"
+                />
+                <p className="hint">Used as their connected date and the date of their interaction.</p>
+              </div>
+            </section>
+          )}
 
           <section className="card overflow-hidden" aria-labelledby="rows-heading">
             <div className="flex flex-col gap-4 border-b border-line p-5 sm:p-6 lg:flex-row lg:items-end lg:justify-between">

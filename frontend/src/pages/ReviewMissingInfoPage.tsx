@@ -12,7 +12,7 @@ import type { Connection } from "../types";
 export function ReviewMissingInfoPage() {
   // The order is fixed when the page loads, so saving doesn't reshuffle it.
   const [queue, setQueue] = useState<Connection[]>([]);
-  const [total, setTotal] = useState(0);
+  const [order, setOrder] = useState<string[]>([]);
   const [saved, setSaved] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +23,7 @@ export function ReviewMissingInfoPage() {
         const all = await api.listConnections();
         const incomplete = all.filter((c) => c.missing_fields.length > 0).sort(byReviewPriority);
         setQueue(incomplete);
-        setTotal(incomplete.length);
+        setOrder(incomplete.map((c) => c.id));
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load connections");
       } finally {
@@ -45,7 +45,10 @@ export function ReviewMissingInfoPage() {
   };
   const skip = () => setQueue((q) => [...q.slice(1), q[0]]);
 
+  const total = order.length;
   const done = total - queue.length;
+  // The counter follows the person's place in the original order, so skipping advances it.
+  const position = current ? order.indexOf(current.id) + 1 : total;
   const pct = total ? Math.round((done / total) * 100) : 100;
 
   return (
@@ -78,7 +81,7 @@ export function ReviewMissingInfoPage() {
           <div>
             <div className="mb-2 flex items-baseline justify-between text-sm">
               <span className="font-medium">
-                {done + 1} <span className="font-normal text-ink-3">of {total}</span>
+                {position} <span className="font-normal text-ink-3">of {total}</span>
               </span>
               {saved > 0 && <span className="text-ink-3">{saved} saved</span>}
             </div>

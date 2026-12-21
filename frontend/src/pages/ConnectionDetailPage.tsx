@@ -8,8 +8,9 @@ import { InteractionDetail } from "../components/InteractionDetail";
 import { InteractionForm } from "../components/InteractionForm";
 import { MissingInfoForm } from "../components/MissingInfoForm";
 import { StatusBadge } from "../components/StatusBadge";
-import { chronological, prefersReducedMotion, Timeline } from "../components/Timeline";
+import { chronological, isSystemEntry, prefersReducedMotion, Timeline, useIsSmallScreen } from "../components/Timeline";
 import { Alert, Avatar, Loading } from "../components/ui";
+import { localDay } from "../lib/followup";
 import {
   connectionName,
   missingSummary,
@@ -28,6 +29,7 @@ export function ConnectionDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const logRef = useRef<HTMLElement>(null);
+  const small = useIsSmallScreen();
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -54,6 +56,9 @@ export function ConnectionDetailPage() {
   // Selection lives in the URL (?interaction=<id>); default is the newest item.
   const requested = searchParams.get("interaction");
   const selected = history.find((i) => i.id === requested) ?? history[history.length - 1] ?? null;
+  // Newest logged (non-system) interaction's local day: older logs leave the follow-up alone.
+  const latestLogged = [...history].reverse().find((i) => !isSystemEntry(i));
+  const latestInteractionDay = latestLogged ? localDay(new Date(latestLogged.interaction_date)) : undefined;
 
   const select = (interactionId: string | null) =>
     setSearchParams(
@@ -107,6 +112,17 @@ export function ConnectionDetailPage() {
       setError(err instanceof Error ? err.message : "Save failed");
     }
   };
+
+  // Below sm this sits right under the header; otherwise it heads the right column.
+  const followUp = connected ? (
+    <FollowUpCard connection={connection} onUpdated={setConnection} />
+  ) : (
+    <p className="rounded-2xl border border-accent/30 bg-accent-soft p-5 font-display text-lg leading-snug font-medium text-balance">
+      Log an interaction to connect with {firstName} and schedule a follow-up
+    </p>
+  );
+  // While editing, the edit form owns status and the first interaction: one form on screen.
+  const showFollowUp = connected || !editing;
 
   return (
     <div className="space-y-10">
@@ -167,6 +183,8 @@ export function ConnectionDetailPage() {
         </div>
       </header>
 
+      {small && showFollowUp && followUp}
+
       {error && <Alert>{error}</Alert>}
 
       <section aria-labelledby="timeline-heading" className="space-y-4">
@@ -183,7 +201,10 @@ export function ConnectionDetailPage() {
           <InteractionDetail
             key={selected.id}
             interaction={selected}
-            onSaved={load}
+            onSaved={async () => {
+              select(selected.id); // keep the edited entry selected even if it's no longer newest
+              await load();
+            }}
             onDeleted={async () => {
               select(null); // fall back to the newest
               await load();
@@ -296,28 +317,26 @@ export function ConnectionDetailPage() {
         </div>
 
         <aside className="space-y-6 lg:sticky lg:top-10 lg:self-start">
-          {connected ? (
-            <FollowUpCard connection={connection} onUpdated={setConnection} />
-          ) : (
-            <p className="rounded-2xl border border-accent/30 bg-accent-soft p-5 font-display text-lg leading-snug font-medium text-balance">
-              Log an interaction to connect with {firstName} and schedule a follow-up
-            </p>
-          )}
+          {!small && showFollowUp && followUp}
 
-          <section ref={logRef} id="log-interaction" className="card scroll-mt-6 p-5" aria-labelledby="log-heading">
-            <h2 id="log-heading" className="mb-5 font-display text-lg font-medium">
-              Log an interaction
-            </h2>
-            <InteractionForm
-              personFirstName={connection.first_name ?? undefined}
-              willConnect={!connected}
-              onSubmit={async (data) => {
-                await api.createInteraction(connection.id, data);
-                select(null); // show the new (newest) entry
-                await load();
-              }}
-            />
-          </section>
+          {!editing && (
+            <section ref={logRef} id="log-interaction" className="card scroll-mt-6 p-5" aria-labelledby="log-heading">
+              <h2 id="log-heading" className="mb-5 font-display text-lg font-medium">
+                Log an interaction
+              </h2>
+              <InteractionForm
+                personFirstName={connection.first_name ?? undefined}
+                willConnect={!connected}
+                latestInteractionDay={latestInteractionDay}
+                currentFollowup={connection.next_followup_at}
+                onSubmit={async (data) => {
+                  const created = await api.createInteraction(connection.id, data);
+                  await load();
+                  select(created.id); // show what was just logged, even if backdated
+                }}
+              />
+            </section>
+          )}
         </aside>
       </div>
     </div>

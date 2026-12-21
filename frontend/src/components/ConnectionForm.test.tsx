@@ -25,7 +25,8 @@ describe("ConnectionForm follow-up", () => {
     expect(picker()).toBeInTheDocument();
 
     await submit();
-    expect(onSubmit.mock.calls[0][0].next_followup_at).toBe(nineAmIn(180));
+    // Calendar months: 15 Jan + 6 months is 15 Jul.
+    expect(onSubmit.mock.calls[0][0].next_followup_at).toBe(nineAmIn(181));
   });
 
   it("sends null for no reminder", async () => {
@@ -67,6 +68,20 @@ describe("ConnectionForm follow-up", () => {
 describe("ConnectionForm first interaction", () => {
   freezeTime();
 
+  it("counts the follow-up from when you connected for no interaction yet", async () => {
+    const { onSubmit, submit } = setup();
+    await userEvent.click(screen.getByRole("radio", { name: "Connected" }));
+    await userEvent.click(screen.getByRole("radio", { name: "No interaction yet" }));
+    await userEvent.clear(screen.getByLabelText("When you connected"));
+    await userEvent.type(screen.getByLabelText("When you connected"), "2026-10-01");
+    await userEvent.click(screen.getByRole("radio", { name: "1 month" }));
+    expect(screen.getByText("That date has passed, so this follow-up will be due now.")).toBeInTheDocument();
+    await submit();
+    const sent = onSubmit.mock.calls[0][0];
+    expect(sent.connected_on).toBe("2026-10-01");
+    expect(sent.next_followup_at).toBe(new Date(2026, 10, 1, 9).toISOString());
+  });
+
   it("is only asked once Connected is chosen, defaulting to logging it now", async () => {
     setup();
     expect(screen.queryByRole("group", { name: "First interaction" })).not.toBeInTheDocument();
@@ -100,7 +115,7 @@ describe("ConnectionForm first interaction", () => {
       interaction_date: new Date(2027, 0, 14, 12).toISOString(),
     });
     expect(sent.connected_on).toBe("2027-01-14");
-    expect(sent.next_followup_at).toBe(nineAmIn(179));
+    expect(sent.next_followup_at).toBe(nineAmIn(180));
   });
 
   it("asks on edit when the status switches to Connected", async () => {

@@ -258,4 +258,8 @@
   .timeline-log {
     @apply bg-surface;
   }
+  /* Small screens only: reveals the older entries above the recent ones. */
+  .timeline-show-all {
+    @apply mb-2 cursor-pointer pl-6 text-sm sm:hidden;
+  }
 }

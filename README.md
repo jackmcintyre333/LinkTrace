@@ -159,7 +159,7 @@ Two partial indexes back the hot reads: `ix_connections_followup_due`
 (which follow-ups are due) and `ix_interactions_timeline` (one connection's
 history, newest first).
 
-When a connection’s status becomes **connected**, `next_followup_at` is set automatically to 180 days out (configurable via `FOLLOWUP_DAYS`), and an empty `connected_on` is filled in (today, or the interaction's date when logging one connects them). Logging an interaction updates `last_contacted_at` and reschedules follow-up unless you pass a custom `followup_reminder_date`.
+When a connection’s status becomes **connected**, `next_followup_at` is set automatically to 6 calendar months after the connected date (configurable via `FOLLOWUP_MONTHS`; a date already past is due now). Only connected people can have a follow-up. Logging an interaction sets `last_contacted_at` to the latest interaction date and reschedules the follow-up, unless the interaction is older than the last contact, which leaves the follow-up alone.
 
 ## Run locally
 

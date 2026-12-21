@@ -28,8 +28,14 @@ vi.mock("../components/InteractionForm", async (importOriginal) => ({
     onCancel?: () => void;
     personFirstName?: string;
     willConnect?: boolean;
+    latestInteractionDay?: string;
+    currentFollowup?: string | null;
   }) => (
-    <div data-testid={props.initial ? "edit-form" : "log-form"}>
+    <div
+      data-testid={props.initial ? "edit-form" : "log-form"}
+      data-latest-day={props.latestInteractionDay ?? ""}
+      data-current-followup={props.currentFollowup ?? ""}
+    >
       {props.willConnect && <p>Logging this marks {props.personFirstName} as connected.</p>}
       <input aria-label="interaction-type-stub" />
       <button
@@ -239,9 +245,99 @@ describe("ConnectionDetailPage", () => {
     renderPage("/connections/c1?interaction=added");
     await screen.findByRole("list", { name: /Interactions/ });
     const logged = makeInteraction({ id: "new", interaction_type: "call", interaction_date: "2026-12-01T12:00:00Z" });
+    mocked.createInteraction.mockResolvedValue(logged);
     mocked.listInteractions.mockResolvedValue([logged, meeting, email, added]);
     await userEvent.click(within(screen.getByTestId("log-form")).getByRole("button", { name: "Submit stub" }));
     await waitFor(() => expect(pressed()[0]).toHaveTextContent("Call"));
     expect(mocked.createInteraction).toHaveBeenCalledWith("c1", expect.objectContaining({ interaction_type: "call" }));
+  });
+
+  it("logging a backdated interaction selects it, not the newest entry", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: /Interactions/ });
+    const backdated = makeInteraction({ id: "old", interaction_type: "call", message: "Old call", interaction_date: "2026-05-15T12:00:00Z" });
+    mocked.createInteraction.mockResolvedValue(backdated);
+    mocked.listInteractions.mockResolvedValue([meeting, email, backdated, added]);
+    await userEvent.click(within(screen.getByTestId("log-form")).getByRole("button", { name: "Submit stub" }));
+    await waitFor(() => expect(pressed()[0]).toHaveTextContent("Call"));
+    expect(detail()).toHaveTextContent("Old call");
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/connections/c1?interaction=old"));
+  });
+
+  it("keeps an edited interaction selected after it stops being the newest", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: /Interactions/ });
+    const moved = { ...meeting, interaction_date: "2026-05-15T12:00:00Z" };
+    mocked.listInteractions.mockResolvedValue([email, moved, added]);
+    await userEvent.click(within(detail()).getByRole("button", { name: /Edit/ }));
+    await userEvent.click(within(screen.getByTestId("edit-form")).getByRole("button", { name: "Submit stub" }));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/connections/c1?interaction=meeting"));
+    expect(pressed()[0]).toHaveTextContent("Meeting");
+  });
+
+  it("passes the newest logged day and current follow-up to the log form", async () => {
+    mocked.getConnection.mockResolvedValue(makeConnection({ next_followup_at: "2027-01-19T12:00:00Z" }));
+    // A newer system entry must not count as the latest interaction.
+    const later = makeInteraction({ id: "later", interaction_type: "status_change", status_from: "connected", status_to: "pending", interaction_date: "2026-08-01T12:00:00Z" });
+    mocked.listInteractions.mockResolvedValue([later, meeting, email, added]);
+    renderPage();
+    const form = await screen.findByTestId("log-form");
+    expect(form).toHaveAttribute("data-latest-day", "2026-07-01");
+    expect(form).toHaveAttribute("data-current-followup", "2027-01-19T12:00:00Z");
+  });
+
+  it("leaves the latest day unset when nothing is logged", async () => {
+    mocked.listInteractions.mockResolvedValue([added]);
+    renderPage();
+    expect(await screen.findByTestId("log-form")).toHaveAttribute("data-latest-day", "");
+  });
+
+  it("hides the log form and connect prompt while editing the person", async () => {
+    mocked.getConnection.mockResolvedValue(makeConnection({ status: "pending" }));
+    renderPage();
+    await userEvent.click((await screen.findAllByRole("button", { name: /^Edit$/ }))[0]);
+    expect(screen.queryByTestId("log-form")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Log an interaction to connect/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByTestId("log-form")).toBeInTheDocument();
+    expect(screen.getByText(/Log an interaction to connect/)).toBeInTheDocument();
+  });
+
+  it("keeps the follow-up card visible while editing a connected person", async () => {
+    renderPage();
+    await userEvent.click((await screen.findAllByRole("button", { name: /^Edit$/ }))[0]);
+    expect(screen.queryByTestId("log-form")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Next follow-up" })).toBeInTheDocument();
+  });
+
+  describe("on a small screen", () => {
+    beforeEach(() => {
+      vi.stubGlobal(
+        "matchMedia",
+        vi.fn((query: string) => ({
+          matches: query.includes("max-width"),
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        })),
+      );
+      return () => vi.unstubAllGlobals();
+    });
+
+    it("puts the follow-up card right under the header, before the timeline", async () => {
+      renderPage();
+      const card = await screen.findByRole("region", { name: "Next follow-up" });
+      const timeline = screen.getByRole("region", { name: "Timeline" });
+      expect(card.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.getAllByRole("region", { name: "Next follow-up" })).toHaveLength(1);
+    });
+
+    it("puts the connect prompt there for people not yet connected", async () => {
+      mocked.getConnection.mockResolvedValue(makeConnection({ status: "pending" }));
+      renderPage();
+      const prompt = await screen.findByText(/Log an interaction to connect/);
+      const timeline = screen.getByRole("region", { name: "Timeline" });
+      expect(prompt.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
   });
 });

@@ -4,6 +4,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from app.services.reminder import add_months
+
 
 def _at(value: str | None) -> datetime | None:
     if value is None:
@@ -59,9 +61,9 @@ def test_no_reminder_on_create(client, auth_headers):
     assert connection["next_followup_at"] is None
 
 
-def test_omitted_followup_still_defaults_to_180_days(client, auth_headers):
+def test_omitted_followup_defaults_to_6_calendar_months(client, auth_headers):
     connection = _create(client, auth_headers, status="connected")
-    expected = datetime.now(UTC) + timedelta(days=180)
+    expected = add_months(datetime.now(UTC), 6)
     assert abs((_at(connection["next_followup_at"]) - expected).total_seconds()) < 60
 
 
