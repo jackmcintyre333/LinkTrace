@@ -104,3 +104,26 @@ def test_spreadsheet_import_emits_counts(client, auth_headers, capsys):
     (event,) = _events(capsys)
     assert event["event"] == "spreadsheet_imported"
     assert event["created"] == resp.json()["created"]
+
+
+def test_onboarding_emits_events_with_replay_flag(client, auth_headers, capsys):
+    capsys.readouterr()
+    first = client.post("/auth/me/onboarding", json={"outcome": "completed", "step": 12}, headers=auth_headers)
+    assert first.status_code == 200, first.text
+    second = client.post("/auth/me/onboarding", json={"outcome": "skipped", "step": 3}, headers=auth_headers)
+    assert second.status_code == 200, second.text
+    user_id = client.get("/auth/me", headers=auth_headers).json()["id"]
+    events = _events(capsys)
+    assert [e["event"] for e in events] == ["onboarding_completed", "onboarding_skipped"]
+    assert events[0]["step"] == 12
+    assert events[0]["replay"] is False
+    assert events[0]["user_id"] == user_id
+    assert events[1]["step"] == 3
+    assert events[1]["replay"] is True
+
+
+def test_rejected_onboarding_emits_nothing(client, auth_headers, capsys):
+    capsys.readouterr()
+    resp = client.post("/auth/me/onboarding", json={"outcome": "abandoned", "step": 1}, headers=auth_headers)
+    assert resp.status_code == 422
+    assert _names(capsys) == []

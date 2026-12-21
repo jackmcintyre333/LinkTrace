@@ -1,3 +1,5 @@
+from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field
@@ -25,5 +27,11 @@ class UserResponse(BaseModel):
     email: EmailStr
     first_name: str | None
     last_name: str | None
+    onboarding_completed_at: datetime | None = None
 
     model_config = {"from_attributes": True}
+
+
+class OnboardingUpdate(BaseModel):
+    outcome: Literal["completed", "skipped"]
+    step: int = Field(ge=0, le=100)
