@@ -295,7 +295,7 @@ export function ConnectionDetailPage() {
             {!missing.includes("notes_summary") && (
               <section aria-labelledby="notes-heading">
                 <h2 id="notes-heading" className="eyebrow">
-                  Notes
+                  General personal details
                 </h2>
                 <p className="mt-1 mb-3 text-[13px] text-ink-3">Save details about the person</p>
                 {connection.notes_summary ? (

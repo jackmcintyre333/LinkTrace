@@ -141,12 +141,12 @@ describe("MissingInfoForm checklist", () => {
   it("lists what's missing and ticks items off as they're filled", async () => {
     render(<MissingInfoForm connection={gappy} submitLabel="Save" onSaved={vi.fn()} />);
     const items = () => Array.from(needed().querySelectorAll("li")).map((li) => li.textContent);
-    expect(items()).toEqual(["Status (missing)", "Notes (missing)", "Company (missing)"]);
+    expect(items()).toEqual(["Status (missing)", "General personal details (missing)", "Company (missing)"]);
     expect(screen.getAllByText("Needed")).toHaveLength(3);
 
     await userEvent.click(screen.getByRole("radio", { name: "Pending" }));
     await userEvent.type(screen.getByLabelText("Company"), "Acme");
-    expect(items()).toEqual(["Status (filled in)", "Notes (missing)", "Company (filled in)"]);
+    expect(items()).toEqual(["Status (filled in)", "General personal details (missing)", "Company (filled in)"]);
     expect(screen.getAllByText("Needed")).toHaveLength(1);
     expect(screen.getAllByText("Filled in")).toHaveLength(2);
   });
@@ -157,13 +157,13 @@ describe("MissingInfoForm checklist", () => {
     expect(save).toBeDisabled();
     expect(save).toHaveAccessibleDescription("Fill in at least one item to save.");
 
-    await userEvent.type(screen.getByLabelText(/^Notes/), "Met at a meetup");
+    await userEvent.type(screen.getByLabelText("General personal details"), "Met at a meetup");
     expect(save).toBeEnabled();
-    expect(save).toHaveAccessibleDescription("Saves Notes. Status and Company can wait.");
+    expect(save).toHaveAccessibleDescription("Saves General personal details. Status and Company can wait.");
 
     await userEvent.click(screen.getByRole("checkbox", { name: "Doesn't apply" }));
     await userEvent.click(screen.getByRole("radio", { name: "Not connected" }));
-    expect(save).toHaveAccessibleDescription("Saves Status, Notes and Company.");
+    expect(save).toHaveAccessibleDescription("Saves Status, General personal details and Company.");
 
     await userEvent.click(save);
     expect(updateConnection).toHaveBeenCalledWith("c1", {

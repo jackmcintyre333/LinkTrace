@@ -35,7 +35,7 @@ export function emptyDraft(): InteractionDraft {
 export function InteractionFields({
   value,
   onChange,
-  notesLabel = "Notes",
+  notesLabel = "Interaction notes",
 }: {
   value: InteractionDraft;
   onChange: (value: InteractionDraft) => void;

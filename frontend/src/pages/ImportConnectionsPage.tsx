@@ -43,8 +43,8 @@ const FIELD_LABELS: Record<ImportField, string> = {
   job_title: "Job title",
   status: "Connection status",
   connected_at: "Date connected",
-  notes: "Notes",
-  extra: "Notes, labelled with the column name",
+  notes: "General personal details",
+  extra: "General personal details, labelled with the column name",
   ignore: "Don't import",
 };
 
@@ -409,7 +409,7 @@ export function ImportConnectionsPage() {
                     <th className="px-2 py-2.5 font-medium">Status</th>
                     <th className="px-2 py-2.5 font-medium whitespace-nowrap">Date connected</th>
                     <th className="px-2 py-2.5 font-medium whitespace-nowrap">Connected via</th>
-                    <th className="py-2.5 pr-5 pl-2 font-medium">Notes</th>
+                    <th className="py-2.5 pr-5 pl-2 font-medium">General personal details</th>
                   </tr>
                 </thead>
                 <tbody>

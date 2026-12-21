@@ -211,8 +211,7 @@ export function MissingInfoForm({
         <div>
           <div className="flex items-center gap-2">
             <label htmlFor={`${id}-notes`} className="label">
-              {MISSING_FIELD_LABELS.notes_summary}{" "}
-              <span className="font-normal text-ink-3">(Useful information to help remember who this person is)</span>
+              {MISSING_FIELD_LABELS.notes_summary}
             </label>
             <Needed done={filled.notes_summary} />
           </div>

@@ -268,7 +268,7 @@ function MissingInfoCallout({ needsInfo, total }: { needsInfo: number; total: nu
           </h2>
           <p className="mt-1 text-sm text-pretty text-ink-2">
             <span className="marked font-medium">{plural(needsInfo, "person", "people")}</span>{" "}
-            {needsInfo === 1 ? "is" : "are"} missing a status, date, notes, LinkedIn or company. A
+            {needsInfo === 1 ? "is" : "are"} missing a status, date, personal details, LinkedIn or company. A
             few seconds each.
           </p>
           <div className="mt-4 flex items-center gap-3">

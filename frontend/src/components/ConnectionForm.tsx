@@ -225,7 +225,7 @@ export function ConnectionForm({
         />
         <div className="sm:col-span-2">
           <label htmlFor="notes" className="label">
-            Notes
+            General personal details
           </label>
           <textarea
             id="notes"

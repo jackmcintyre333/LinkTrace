@@ -163,7 +163,7 @@ describe("InteractionForm edit mode", () => {
     const { onSubmit } = setupEdit();
     expect(screen.getByRole("radio", { name: "Call" })).toBeChecked();
     expect(screen.getByLabelText(/Via/)).toHaveValue("Phone");
-    expect(screen.getByLabelText("Notes")).toHaveValue("Talked about jobs");
+    expect(screen.getByLabelText("Interaction notes")).toHaveValue("Talked about jobs");
     expect(screen.getByLabelText("Date")).toHaveValue("2026-11-03");
     expect(screen.queryByRole("radio", { name: "6 months" })).not.toBeInTheDocument();
 
@@ -198,7 +198,7 @@ describe("InteractionForm edit mode", () => {
         <InteractionForm onSubmit={vi.fn()} />
       </>,
     );
-    const notes = screen.getAllByLabelText("Notes");
+    const notes = screen.getAllByLabelText("Interaction notes");
     expect(notes).toHaveLength(2);
     expect(notes[0].id).not.toBe(notes[1].id);
     expect(document.querySelectorAll("#interaction-type")).toHaveLength(1);
