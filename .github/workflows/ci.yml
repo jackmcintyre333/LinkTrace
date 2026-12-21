@@ -631,6 +631,10 @@ jobs:
       PR_NUMBER: ${{ github.event.pull_request.number }}
       COMMENT_MARKER: "<!-- linktrace-preview -->"
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # The demo hostname is behind Cloudflare Access (linktrace-infra); this
+      # service token lets the checks below reach the app, not the login page.
+      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_DEMO_ACCESS_CLIENT_ID }}
+      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_DEMO_ACCESS_CLIENT_SECRET }}
 
     steps:
       - name: Checkout
@@ -724,8 +728,19 @@ jobs:
             cloudflare/cloudflared:2026.12.2 \
             tunnel --no-autoupdate run
 
+          if [[ -z "$CF_ACCESS_CLIENT_ID" || -z "$CF_ACCESS_CLIENT_SECRET" ]]; then
+            echo "::error::Missing CF_DEMO_ACCESS_CLIENT_ID / CF_DEMO_ACCESS_CLIENT_SECRET secrets (see linktrace-infra README, 'Demo address for CI previews')"
+            exit 1
+          fi
+
+          # A 200 from the app, not a redirect to the Access login (which
+          # Cloudflare serves even while the tunnel is down).
           for _ in $(seq 1 40); do
-            if curl -fsS "${DEMO_URL}/api/health" > /dev/null; then
+            code=$(curl -sS -o /dev/null -w '%{http_code}' \
+              -H "CF-Access-Client-Id: ${CF_ACCESS_CLIENT_ID}" \
+              -H "CF-Access-Client-Secret: ${CF_ACCESS_CLIENT_SECRET}" \
+              "${DEMO_URL}/api/health" || true)
+            if [[ "$code" == "200" ]]; then
               echo "url=${DEMO_URL}" >> "$GITHUB_OUTPUT"
               echo "expires=$(date -u -d "+${PREVIEW_MINUTES} minutes" '+%Y-%m-%d %H:%M UTC')" >> "$GITHUB_OUTPUT"
               exit 0
@@ -739,6 +754,7 @@ jobs:
       - name: Integration check through the public URL
         run: |
           docker run --rm --network host --entrypoint python \
+            -e CF_ACCESS_CLIENT_ID -e CF_ACCESS_CLIENT_SECRET \
             -v "${GITHUB_WORKSPACE}/scripts:/scripts:ro" \
             "${API_IMAGE}:${IMAGE_TAG}" \
             /scripts/smoke_test.py \

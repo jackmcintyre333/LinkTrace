@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from datetime import UTC, datetime, timedelta
 
@@ -45,7 +46,14 @@ def main() -> None:
     base = args.base_url.rstrip("/")
 
     try:
-        client = httpx.Client(base_url=base, timeout=10.0)
+        # Behind Cloudflare Access (the CI preview), a service token gets
+        # past the login page. Unset locally, where there is no Access.
+        access = {
+            "CF-Access-Client-Id": os.environ.get("CF_ACCESS_CLIENT_ID", ""),
+            "CF-Access-Client-Secret": os.environ.get("CF_ACCESS_CLIENT_SECRET", ""),
+        }
+        headers = access if all(access.values()) else {}
+        client = httpx.Client(base_url=base, timeout=10.0, headers=headers)
         client.get("/health")
     except httpx.ConnectError:
         print(f"Cannot reach {base}. Start the server first:\n  py -m uvicorn app.main:app --reload")
