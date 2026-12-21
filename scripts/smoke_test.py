@@ -57,7 +57,7 @@ def main() -> None:
 
     section("Auth failures")
     r = client.get("/connections")
-    check("GET /connections without token -> 403", r.status_code == 403, str(r.status_code))
+    check("GET /connections without token -> 401", r.status_code == 401, str(r.status_code))
 
     r = client.post("/auth/login", json={"email": "nobody@example.com", "password": "wrong"})
     check("Login with bad credentials -> 401", r.status_code == 401, str(r.status_code))
