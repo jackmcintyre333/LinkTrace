@@ -193,7 +193,7 @@ export function buildSteps(form: FormSnapshot | null): TourStep[] {
       route: NEW,
       anchors: ["form-work"],
       title: "What do they do?",
-      description: "A job title and company help you remember the context later. Skip it if you're not sure.",
+      description: "A job title and company help you remember the context later. Keep going if you're not sure.",
     },
     {
       id: "form-contact",
