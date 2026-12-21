@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 interface ModalProps {
   title: string;
@@ -42,12 +43,15 @@ export function Modal({ title, onClose, children }: ModalProps) {
     };
   }, []);
 
-  return (
+  // Portalled to <body> so a parent's spacing utilities (e.g. space-y-*) can't
+  // override the dialog's auto margins and knock it off-centre.
+  return createPortal(
     <dialog ref={ref} aria-labelledby={headingId} className="modal">
       <h2 id={headingId} className="mb-6 font-display text-xl font-medium">
         {title}
       </h2>
       {children}
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }
