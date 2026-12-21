@@ -75,6 +75,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => {
+    // Revoke on the server, but log out locally even if that call fails
+    // (offline, token already expired).
+    void api.logout().catch(() => undefined);
     setToken(null);
     setUser(null);
   }, []);

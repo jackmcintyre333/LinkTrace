@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, String, false
+from sqlalchemy import Boolean, DateTime, Integer, String, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, uuid_pk
@@ -22,6 +22,10 @@ class User(Base, TimestampMixin):
         Boolean, default=False, server_default=false(), nullable=False
     )
     email_notifications_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    # Copied into every access token. Bumping it (logout) revokes every token
+    # issued before, which a stateless JWT can't do on its own.
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
 
     # Set when the user finishes or skips the first-run tour; null means show it.
     onboarding_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
