@@ -48,7 +48,14 @@ def commit_import(
     db: DbSession,
     user_id: CurrentUserId,
 ) -> ImportCommitResponse:
-    result = import_service.commit_import(db, user_id, payload.rows, payload.default_date)
+    result = import_service.commit_import(
+        db,
+        user_id,
+        payload.rows,
+        payload.default_date,
+        interaction_type=payload.interaction_type,
+        followup_months=payload.followup_months,
+    )
     analytics.emit(
         "spreadsheet_imported",
         user_id=user_id,

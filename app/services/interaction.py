@@ -1,14 +1,26 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.connection import Connection
 from app.models.enums import ConnectionStatus, InteractionType
 from app.models.interaction import Interaction
-from app.schemas.interaction import InteractionCreate
+from app.schemas.followup import due_now_if_past
+from app.schemas.interaction import InteractionCreate, InteractionUpdate
 from app.services.reminder import default_followup_date
+
+SYSTEM_ENTRY_EDIT_DETAIL = "Status changes are recorded automatically and can't be edited."
+SYSTEM_ENTRY_DELETE_DETAIL = "Status changes are recorded automatically and can't be deleted."
+
+
+class RuleViolation(ValueError):
+    """A request that breaks a business rule. The message is shown to the user (422)."""
+
+
+def _utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def list_interactions(db: Session, user_id: UUID, connection_id: UUID) -> list[Interaction]:
@@ -21,6 +33,36 @@ def list_interactions(db: Session, user_id: UUID, connection_id: UUID) -> list[I
         .order_by(Interaction.interaction_date.desc())
     )
     return list(db.scalars(stmt).all())
+
+
+def get_interaction(db: Session, user_id: UUID, connection_id: UUID, interaction_id: UUID) -> Interaction | None:
+    stmt = select(Interaction).where(
+        Interaction.id == interaction_id,
+        Interaction.user_id == user_id,
+        Interaction.connection_id == connection_id,
+    )
+    return db.scalar(stmt)
+
+
+def refresh_last_contact(db: Session, connection: Connection) -> None:
+    """Last contact is the newest logged interaction; status changes don't count."""
+    db.flush()
+    connection.last_contacted_at = db.scalar(
+        select(func.max(Interaction.interaction_date)).where(
+            Interaction.connection_id == connection.id,
+            Interaction.interaction_type != InteractionType.STATUS_CHANGE.value,
+        )
+    )
+
+
+def move_connected_on_earlier(connection: Connection, when: datetime) -> None:
+    """``connected_on`` only ever moves earlier, never later."""
+    if (
+        connection.status == ConnectionStatus.CONNECTED.value
+        and connection.connected_on is not None
+        and when.date() < connection.connected_on
+    ):
+        connection.connected_on = when.date()
 
 
 def record_status_change(
@@ -48,27 +90,57 @@ def record_status_change(
     return entry
 
 
+def add_connecting_interaction(
+    db: Session,
+    connection: Connection,
+    status_from: str | None,
+    interaction_type: InteractionType,
+    when: datetime | None,
+    outreach_method: str | None = None,
+    message: str | None = None,
+) -> Interaction:
+    """Log the interaction someone became connected with (or, if already
+    connected, just log it). Call after ``status`` and ``next_followup_at``
+    are final. Sets connected_on on the transition and refreshes last contact.
+    Does not commit.
+    """
+    when = _utc(when) if when else datetime.now(UTC)
+    becomes_connected = status_from != ConnectionStatus.CONNECTED.value
+    if becomes_connected:
+        connection.connected_on = when.date()
+    else:
+        move_connected_on_earlier(connection, when)
+    interaction = Interaction(
+        user_id=connection.user_id,
+        connection_id=connection.id,
+        interaction_type=interaction_type.value,
+        outreach_method=outreach_method,
+        message=message,
+        interaction_date=when,
+        followup_reminder_date=connection.next_followup_at,
+        status_from=status_from if becomes_connected else None,
+        status_to=ConnectionStatus.CONNECTED.value if becomes_connected else None,
+    )
+    db.add(interaction)
+    refresh_last_contact(db, connection)
+    return interaction
+
+
 def create_interaction(
     db: Session,
     user_id: UUID,
     connection: Connection,
     payload: InteractionCreate,
 ) -> Interaction:
-    interaction_date = payload.interaction_date or datetime.now(UTC)
-    if interaction_date.tzinfo is None:
-        interaction_date = interaction_date.replace(tzinfo=UTC)
-
+    interaction_date = _utc(payload.interaction_date or datetime.now(UTC))
     followup = payload.followup_reminder_date
-    if followup and followup.tzinfo is None:
-        followup = followup.replace(tzinfo=UTC)
 
     status_from = status_to = None
     if payload.set_connection_followup:
         if payload.clear_followup:
             followup = None
         else:
-            followup = followup or default_followup_date(interaction_date)
-        connection.last_contacted_at = interaction_date
+            followup = followup or due_now_if_past(default_followup_date(interaction_date))
         connection.next_followup_at = followup
         if connection.status != ConnectionStatus.CONNECTED.value:
             status_from = connection.status
@@ -76,6 +148,7 @@ def create_interaction(
             connection.status = status_to
             if connection.connected_on is None:
                 connection.connected_on = interaction_date.date()
+    move_connected_on_earlier(connection, interaction_date)
 
     # One row holds the whole event: what happened, when, the status move it
     # caused, and the follow-up it scheduled.
@@ -92,9 +165,54 @@ def create_interaction(
         status_to=status_to,
     )
     db.add(interaction)
+    refresh_last_contact(db, connection)
     db.commit()
     db.refresh(interaction)
     return interaction
+
+
+def update_interaction(
+    db: Session,
+    connection: Connection,
+    interaction: Interaction,
+    payload: InteractionUpdate,
+) -> Interaction:
+    """Edit a logged interaction. Changing its date never touches the follow-up."""
+    if interaction.interaction_type == InteractionType.STATUS_CHANGE.value:
+        raise RuleViolation(SYSTEM_ENTRY_EDIT_DETAIL)
+    data = payload.model_dump(exclude_unset=True)
+    if "interaction_type" in data:
+        data["interaction_type"] = data["interaction_type"].value
+    for key, value in data.items():
+        setattr(interaction, key, value)
+    if "interaction_date" in data:
+        move_connected_on_earlier(connection, data["interaction_date"])
+    refresh_last_contact(db, connection)
+    db.commit()
+    db.refresh(interaction)
+    return interaction
+
+
+def delete_interaction(db: Session, connection: Connection, interaction: Interaction) -> None:
+    """Delete a logged interaction. A status change it carried stays in the
+    history as a system entry, so the status never reverts."""
+    if interaction.interaction_type == InteractionType.STATUS_CHANGE.value:
+        raise RuleViolation(SYSTEM_ENTRY_DELETE_DETAIL)
+    if interaction.status_to is not None:
+        db.add(
+            Interaction(
+                user_id=interaction.user_id,
+                connection_id=interaction.connection_id,
+                interaction_type=InteractionType.STATUS_CHANGE.value,
+                interaction_date=interaction.interaction_date,
+                status_from=interaction.status_from,
+                status_to=interaction.status_to,
+                followup_reminder_date=interaction.followup_reminder_date,
+            )
+        )
+    db.delete(interaction)
+    refresh_last_contact(db, connection)
+    db.commit()
 
 
 def get_upcoming_reminders(db: Session, user_id: UUID, before: datetime | None = None) -> list[Connection]:

@@ -1,11 +1,15 @@
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, EmailStr, Field, HttpUrl, computed_field
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, HttpUrl, computed_field, model_validator
 
 from app.models.enums import ConnectionStatus
 from app.schemas.followup import check_followup
+from app.schemas.interaction import FirstInteraction
+
+FOLLOWUP_NEEDS_CONNECTED = "Follow-ups can only be scheduled for people you're connected with."
+FIRST_INTERACTION_NEEDS_CONNECTED = "first_interaction is only allowed when the status is connected."
 
 # Sent as null, it means "no reminder"; left out, the server picks the default.
 FollowupAt = Annotated[datetime | None, AfterValidator(check_followup)]
@@ -26,6 +30,16 @@ class ConnectionCreate(BaseModel):
     next_followup_at: FollowupAt = None
     linkedin_not_applicable: bool = False
     company_not_applicable: bool = False
+    first_interaction: FirstInteraction | None = None
+
+    @model_validator(mode="after")
+    def check_connected_only_fields(self) -> Self:
+        if self.status != ConnectionStatus.CONNECTED:
+            if self.next_followup_at is not None:
+                raise ValueError(FOLLOWUP_NEEDS_CONNECTED)
+            if self.first_interaction is not None:
+                raise ValueError(FIRST_INTERACTION_NEEDS_CONNECTED)
+        return self
 
 
 class ConnectionUpdate(BaseModel):
@@ -43,6 +57,8 @@ class ConnectionUpdate(BaseModel):
     connected_on: date | None = None
     linkedin_not_applicable: bool | None = None
     company_not_applicable: bool | None = None
+    # Checked against the resulting status in the service (needs the stored row).
+    first_interaction: FirstInteraction | None = None
 
 
 # Info the app nudges the user to fill in. Phone, email and job title are

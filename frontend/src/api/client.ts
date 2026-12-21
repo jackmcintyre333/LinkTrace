@@ -2,6 +2,7 @@ import type {
   Connection,
   ConnectionCreate,
   ConnectionUpdate,
+  ImportCommitOptions,
   ImportField,
   ImportGrid,
   ImportPreview,
@@ -9,6 +10,7 @@ import type {
   ImportRow,
   Interaction,
   InteractionCreate,
+  InteractionUpdate,
   LinkedInEnrichResponse,
   NotificationSettings,
   ReminderItem,
@@ -142,10 +144,10 @@ export const api = {
       body: JSON.stringify({ ...grid, mapping }),
     }),
 
-  commitImport: (rows: ImportRow[], default_date: string) =>
+  commitImport: (rows: ImportRow[], default_date: string, options: ImportCommitOptions = {}) =>
     request<ImportResult>("/connections/import", {
       method: "POST",
-      body: JSON.stringify({ rows, default_date }),
+      body: JSON.stringify({ rows, default_date, ...options }),
     }),
 
   listInteractions: (connectionId: string) =>
@@ -156,6 +158,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify(data),
     }),
+
+  updateInteraction: (connectionId: string, interactionId: string, data: InteractionUpdate) =>
+    request<Interaction>(`/connections/${connectionId}/interactions/${interactionId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  deleteInteraction: (connectionId: string, interactionId: string) =>
+    request<void>(`/connections/${connectionId}/interactions/${interactionId}`, { method: "DELETE" }),
 
   upcomingReminders: () => request<ReminderItem[]>("/reminders/upcoming"),
 

@@ -6,6 +6,7 @@ grid with a mapping the user changed; ``commit_import`` re-checks whatever rows
 the client sends back and creates them one by one.
 """
 
+import calendar
 import csv
 import io
 import re
@@ -19,8 +20,9 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.enums import ConnectionStatus
+from app.models.enums import ConnectionStatus, InteractionType
 from app.schemas.connection import ConnectionCreate
+from app.schemas.interaction import FirstInteraction
 from app.schemas.spreadsheet_import import (
     MAX_IMPORT_ROWS,
     ImportCommitResponse,
@@ -38,6 +40,8 @@ MAX_IMPORT_BYTES = 5 * 1024 * 1024
 HEADER_SCAN_ROWS = 10
 # Saved as "How you met"; other rows leave it for the user to fill in.
 FAMILY_SOURCE = "Family"
+# "Via" on the interaction each imported connected row gets.
+IMPORTED_OUTREACH_METHOD = "Imported"
 
 # Column widths in the connections table; longer values would fail on insert.
 _MAX_LENGTHS = {
@@ -442,6 +446,22 @@ def check_row(row: ImportRow) -> tuple[ImportRow, list[ImportIssue]]:
             )
     if not any(data[k] for k in ("first_name", "last_name", "email", "linkedin_url")):
         issues.append(ImportIssue(level="error", message="Needs a name, email, or LinkedIn URL."))
+    status = ConnectionStatus(data["status"])
+    if data["connected_at"]:
+        if status == ConnectionStatus.UNKNOWN:
+            # A connected date with no status means they're connected.
+            data["status"] = ConnectionStatus.CONNECTED
+        elif status != ConnectionStatus.CONNECTED:
+            label = status.value.replace("_", " ").capitalize()
+            issues.append(
+                ImportIssue(
+                    level="error",
+                    field="status",
+                    message=(
+                        f"Has a connected date but status says {label} — set the status to Connected or clear the date."
+                    ),
+                )
+            )
     return ImportRow(**data), issues
 
 
@@ -535,11 +555,48 @@ def _history_time(day: date, now: datetime) -> datetime:
     return min(datetime.combine(day, time(12), tzinfo=UTC), now)
 
 
+def _add_months(when: datetime, months: int) -> datetime:
+    years, month_index = divmod(when.month - 1 + months, 12)
+    year, month = when.year + years, month_index + 1
+    return when.replace(year=year, month=month, day=min(when.day, calendar.monthrange(year, month)[1]))
+
+
+def _payload_for(
+    row: ImportRow,
+    default_date: date,
+    interaction_type: InteractionType,
+    followup_months: int | None,
+    now: datetime,
+) -> tuple[ConnectionCreate, datetime]:
+    """Build the connection to create and the date its history starts at.
+
+    A connected row is logged as one interaction on its connected date (or the
+    default date, which then counts as the connected date too), with a
+    follow-up ``followup_months`` later; past follow-ups are due now.
+    """
+    when = _history_time(row.connected_at or default_date, now)
+    fields = row.model_dump(exclude={"row_number", "connected_at", "interaction_type"})
+    if row.status != ConnectionStatus.CONNECTED:
+        return ConnectionCreate(**fields), when
+    payload = ConnectionCreate(
+        **fields,
+        next_followup_at=_add_months(when, followup_months) if followup_months else None,
+        first_interaction=FirstInteraction(
+            interaction_type=row.interaction_type or interaction_type,
+            outreach_method=IMPORTED_OUTREACH_METHOD,
+            interaction_date=when,
+        ),
+    )
+    return payload, when
+
+
 def commit_import(
     db: Session,
     user_id: UUID,
     rows: list[ImportRow],
     default_date: date,
+    interaction_type: InteractionType = InteractionType.LINKEDIN,
+    followup_months: int | None = 6,
 ) -> ImportCommitResponse:
     seen = _existing_keys(db, user_id)
     now = datetime.now(UTC)
@@ -557,20 +614,8 @@ def commit_import(
             continue
 
         try:
-            payload = ConnectionCreate(
-                **row.model_dump(exclude={"row_number", "connected_at"}),
-                connected_on=row.connected_at,
-            )
-            connection = create_connection(
-                db,
-                user_id,
-                payload,
-                added_at=_history_time(row.connected_at or default_date, now),
-                # Only a real date counts as contact or as the connection date;
-                # the default date is a guess, so those are left to fill in.
-                last_contacted_at=_history_time(row.connected_at, now) if row.connected_at else None,
-                fill_connected_on=False,
-            )
+            payload, when = _payload_for(row, default_date, interaction_type, followup_months, now)
+            connection = create_connection(db, user_id, payload, added_at=when)
         except ValidationError as exc:
             message = "; ".join(e["msg"] for e in exc.errors())
             results.append(ImportRowResult(row_number=row.row_number, outcome="failed", message=message))

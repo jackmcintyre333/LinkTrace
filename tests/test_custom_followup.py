@@ -26,13 +26,9 @@ def _log(client, auth_headers, connection_id, **fields):
     )
 
 
-@pytest.mark.parametrize(
-    "offset",
-    [timedelta(days=-1), timedelta(seconds=-1), timedelta(days=732)],
-    ids=["yesterday", "just-past", "over-two-years"],
-)
-def test_out_of_range_followups_are_rejected(client, auth_headers, offset):
-    when = (datetime.now(UTC) + offset).isoformat()
+def test_followups_over_two_years_out_are_rejected(client, auth_headers):
+    # Past follow-ups are stored as due now instead (see test_interaction_rules.py).
+    when = (datetime.now(UTC) + timedelta(days=732)).isoformat()
     connection = _create(client, auth_headers, status="connected")
 
     create = client.post(
