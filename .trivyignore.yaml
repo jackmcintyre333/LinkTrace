@@ -1,0 +1,21 @@
+# Accepted Trivy findings. Every entry needs a statement (why it's safe or
+# why it can't be fixed yet) and an expired_at date: when it passes, the
+# finding is reported and blocks pull requests again, so it gets looked at.
+# See SECURITY.md for when to add one.
+#
+# vulnerabilities:
+#   - id: CVE-2026-12345
+#     purls:
+#       - pkg:pypi/example@1.2.3
+#     statement: Only reachable through feature X, which LinkTrace doesn't use.
+#     expired_at: 2027-03-31
+#
+# misconfigurations:
+#   - id: KSV-0014
+#     paths:
+#       - k8s/base/postgres.yaml
+#     statement: Postgres needs a writable root filesystem.
+#     expired_at: 2027-06-30
+vulnerabilities: []
+misconfigurations: []
+secrets: []
