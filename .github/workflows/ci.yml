@@ -453,6 +453,9 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.next }}
       created: ${{ steps.guard.outputs.create }}
+      # True when this run released, or when a re-run finds this commit already
+      # tagged (e.g. the first attempt was cancelled before promote ran).
+      promote: ${{ steps.guard.outputs.create == 'true' || steps.existing.outputs.tag != '' }}
     env:
       API_IMAGE: ${{ needs.docker-build-and-test.outputs.api_image }}
       FRONTEND_IMAGE: ${{ needs.docker-build-and-test.outputs.frontend_image }}
@@ -469,6 +472,16 @@ jobs:
       - name: Calculate next version
         id: version
         run: bash scripts/next_version.sh --github
+
+      # On a re-run the tag already sits on this commit, so next_version.sh
+      # sees no new commits. That tag is the version to (re)promote.
+      - name: Check for an existing release of this commit
+        id: existing
+        run: |
+          tag=$(git tag --points-at HEAD --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -1)
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          [[ -n "$tag" ]] && echo "::notice::${tag} already points at this commit; re-promoting it."
+          true
 
       - name: Check tag is free
         id: guard
@@ -492,7 +505,7 @@ jobs:
             --generate-notes
 
       - name: Log in to GitHub Container Registry
-        if: steps.guard.outputs.create == 'true'
+        if: steps.guard.outputs.create == 'true' || steps.existing.outputs.tag != ''
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -500,8 +513,9 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # Re-points the already-tested image at the version tags (no rebuild).
+      # Also runs on a re-run, to finish tagging a cancelled first attempt.
       - name: Tag images with version
-        if: steps.guard.outputs.create == 'true'
+        if: steps.guard.outputs.create == 'true' || steps.existing.outputs.tag != ''
         run: |
           version="${{ steps.version.outputs.next }}"
           IFS=. read -r major minor _ <<<"$version"
@@ -520,6 +534,9 @@ jobs:
             v="${{ steps.version.outputs.next }}"
             echo "### Released [v${v}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/v${v})" >> "$GITHUB_STEP_SUMMARY"
             echo "Images tagged \`${v}\` and \`latest\`." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ -n "${{ steps.existing.outputs.tag }}" ]]; then
+            echo "### Re-promoting ${{ steps.existing.outputs.tag }}" >> "$GITHUB_STEP_SUMMARY"
+            echo "This commit was already released; images re-tagged and promote re-run." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "### No release" >> "$GITHUB_STEP_SUMMARY"
             echo "No \`feat\`, \`fix\` or \`BREAKING CHANGE\` commits since the last tag." >> "$GITHUB_STEP_SUMMARY"
@@ -530,7 +547,7 @@ jobs:
   # environment first.
   promote:
     needs: release
-    if: needs.release.outputs.created == 'true'
+    if: needs.release.outputs.promote == 'true'
     runs-on: ubuntu-latest
     environment: prod
     permissions:
