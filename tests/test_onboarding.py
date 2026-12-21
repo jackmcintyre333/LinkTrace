@@ -48,8 +48,8 @@ def test_negative_step_rejected(client, auth_headers):
 
 
 def test_requires_auth(client):
-    # HTTPBearer rejects a missing header with 403 (as elsewhere in the app); a bad token gets 401.
+    # Both a missing header (HTTPBearer, FastAPI >= 0.122) and a bad token get 401.
     body = {"outcome": "completed", "step": 1}
-    assert client.post("/auth/me/onboarding", json=body).status_code == 403
+    assert client.post("/auth/me/onboarding", json=body).status_code == 401
     bad = client.post("/auth/me/onboarding", json=body, headers={"Authorization": "Bearer not-a-token"})
     assert bad.status_code == 401

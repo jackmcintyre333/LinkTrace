@@ -36,7 +36,7 @@ def remap_import(
 ) -> ImportPreviewResponse:
     if len(payload.mapping) != len(payload.headers) or len(payload.cells) != len(payload.row_numbers):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Mapping must have one entry per header, and one row number per row.",
         )
     return import_service.remap(db, user_id, payload.headers, payload.cells, payload.row_numbers, payload.mapping)

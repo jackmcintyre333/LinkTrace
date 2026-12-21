@@ -1,0 +1,6 @@
+# ZAP rule overrides: one line per rule, tab separated: <rule id> <TAB> IGNORE|WARN|FAIL <TAB> (name)
+# Every alert is WARN unless listed here. WARN is reported only; FAIL fails the
+# pull-request baseline scan in ci.yml. Promote a rule to FAIL once it's fixed,
+# so it can't come back. Rule ids: https://www.zaproxy.org/docs/alerts/
+# Example (columns are separated by tabs):
+# 10021	FAIL	(X-Content-Type-Options Header Missing)

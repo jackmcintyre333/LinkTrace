@@ -64,7 +64,7 @@ def create_connection(
     user_id: CurrentUserId,
 ) -> ConnectionResponse:
     if payload.status == ConnectionStatus.UNKNOWN:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=UNKNOWN_STATUS_DETAIL)
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=UNKNOWN_STATUS_DETAIL)
     try:
         connection = connection_service.create_connection(db, user_id, payload)
     except IntegrityError as exc:
@@ -105,12 +105,12 @@ def update_connection(
     # Re-sending "unknown" for a connection that already is unknown is fine;
     # moving a known status back to unknown isn't.
     if payload.status == ConnectionStatus.UNKNOWN and connection.status != ConnectionStatus.UNKNOWN.value:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=UNKNOWN_STATUS_DETAIL)
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=UNKNOWN_STATUS_DETAIL)
     try:
         updated = connection_service.update_connection(db, connection, payload)
     except interaction_service.RuleViolation as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     except IntegrityError as exc:
         db.rollback()
         raise _conflict(exc) from exc
@@ -183,7 +183,7 @@ def update_interaction(
     try:
         updated = interaction_service.update_interaction(db, connection, interaction, payload)
     except interaction_service.RuleViolation as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return InteractionResponse.model_validate(updated)
 
 
@@ -198,4 +198,4 @@ def delete_interaction(
     try:
         interaction_service.delete_interaction(db, connection, interaction)
     except interaction_service.RuleViolation as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc

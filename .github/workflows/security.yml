@@ -1,0 +1,252 @@
+name: Security
+
+# Results go to the repo's Security tab (code scanning, Dependabot), except
+# ZAP's, which go to a GitHub issue and a report artifact. The container image
+# scan and the pull-request ZAP baseline live in ci.yml, where the images and
+# the test cluster already exist. SECURITY.md says how findings are handled.
+#
+#   pull request  CodeQL, dependency review, Trivy repo scan
+#   push to main  CodeQL, Trivy repo scan (keeps the main-branch alerts current)
+#   nightly       all of the above, plus the images production runs (new CVEs
+#                 land against unchanged images) and a full ZAP scan
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 3 * * *" # 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  K3D_VERSION: v5.9.0
+
+jobs:
+  # Static analysis of the Python, TypeScript and workflow code.
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript, actions]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+
+  # Fails a pull request that adds or upgrades to a dependency with a known
+  # high or critical vulnerability.
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Dependency review
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+
+  # Lockfiles (pip, npm), Dockerfiles and k8s manifests, plus committed secrets.
+  trivy-repo:
+    name: Trivy (repository)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Scan
+        run: >-
+          bash .github/scripts/trivy.sh fs
+          --scanners vuln,misconfig,secret
+          --ignorefile .trivyignore.yaml
+          --format sarif --output trivy-repo.sarif
+          .
+
+      # A fork's pull request gets a read-only token, so it can't upload.
+      - name: Upload to code scanning
+        if: ${{ !cancelled() && !github.event.pull_request.head.repo.fork }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-repo.sarif
+          category: trivy-repo
+
+      # Misconfigurations and secrets are reported but don't block yet:
+      # only vulnerabilities with a released fix do.
+      - name: Fail on fixable high or critical vulnerabilities
+        if: github.event_name == 'pull_request'
+        run: >-
+          bash .github/scripts/trivy.sh fs
+          --scanners vuln
+          --severity HIGH,CRITICAL --ignore-unfixed
+          --ignorefile .trivyignore.yaml
+          --exit-code 1
+          .
+
+  # The exact images production runs, read from the gitops repo. A failure
+  # here emails whoever last edited the schedule above.
+  trivy-production:
+    name: Trivy (production ${{ matrix.app }} image)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, frontend]
+    env:
+      APP: ${{ matrix.app }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Find the image production runs
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          curl -fsSL -o prod-kustomization.yaml \
+            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY_OWNER}/linktrace-gitops/main/apps/linktrace/overlays/prod/kustomization.yaml"
+          name="ghcr.io/${owner}/linktrace-${APP}"
+          tag=$(NAME="$name" yq '.images[] | select(.name == strenv(NAME)) | .newTag' prod-kustomization.yaml)
+          digest=$(NAME="$name" yq '.images[] | select(.name == strenv(NAME)) | .digest' prod-kustomization.yaml)
+          if [[ -z "$digest" || "$digest" == "null" ]]; then
+            echo "::error::No digest for ${name} in linktrace-gitops prod overlay"
+            exit 1
+          fi
+          echo "IMAGE_REF=${name}@${digest}" >> "$GITHUB_ENV"
+          echo "Production runs ${name}:${tag} (${digest})" >> "$GITHUB_STEP_SUMMARY"
+
+      # The node is Graviton, so scan the arm64 image.
+      - name: Scan
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          bash .github/scripts/trivy.sh image
+          --platform linux/arm64
+          --ignorefile .trivyignore.yaml
+          --format sarif --output "trivy-production-${APP}.sarif"
+          "$IMAGE_REF"
+
+      - name: Upload to code scanning
+        if: ${{ !cancelled() }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-production-${{ matrix.app }}.sarif
+          category: trivy-production-${{ matrix.app }}
+
+      - name: Fail on fixable high or critical vulnerabilities
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          bash .github/scripts/trivy.sh image
+          --platform linux/arm64
+          --scanners vuln
+          --severity HIGH,CRITICAL --ignore-unfixed
+          --ignorefile .trivyignore.yaml
+          --exit-code 1
+          "$IMAGE_REF"
+
+  # Full ZAP scans of a throwaway k3d copy of the stack, built from main.
+  # Never pointed at production: the active scan sends attack traffic.
+  # Each scan keeps one GitHub issue up to date with its latest findings.
+  zap:
+    name: ZAP (full scan)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install k3d
+        run: |
+          curl -fsSL -o k3d "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64"
+          sudo install -m 0755 k3d /usr/local/bin/k3d && rm k3d
+
+      - name: Build images
+        run: |
+          docker build --target production -t linktrace-api:dev .
+          docker build --build-arg VITE_API_URL=/api -t linktrace-frontend:dev frontend
+
+      - name: Start k3d cluster and deploy
+        run: SKIP_BUILD=1 bash scripts/k8s_local.sh up
+
+      # The frontend (and the api behind it) through the ingress, and the api
+      # directly, so the API scan can import its OpenAPI document.
+      - name: Wait for the stack
+        run: |
+          nohup kubectl -n linktrace port-forward svc/api 8000:8000 > port-forward.log 2>&1 &
+          for _ in $(seq 1 45); do
+            if curl -fsS http://localhost:8080/api/health > /dev/null \
+               && curl -fsS http://localhost:8000/openapi.json > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Stack did not become reachable in time"
+          cat port-forward.log
+          kubectl -n linktrace get pods
+          exit 1
+
+      # -c is passed by hand: the action only forwards rules_file_name to ZAP
+      # when the file has an IGNORE line, which would skip FAIL rules.
+      - name: Baseline scan (web)
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: http://localhost:8080/
+          rules_file_name: .zap/rules.tsv
+          cmd_options: -c .zap/rules.tsv -j
+          issue_title: "ZAP nightly: web baseline"
+          artifact_name: zap-nightly-web
+
+      # Unauthenticated: endpoints behind login only show their 401 handling.
+      - name: API scan
+        if: ${{ !cancelled() }}
+        uses: zaproxy/action-api-scan@5158fe4d9d8fcc75ea204db81317cce7f9e5453d # v0.10.0
+        with:
+          target: http://localhost:8000/openapi.json
+          format: openapi
+          rules_file_name: .zap/rules.tsv
+          cmd_options: -c .zap/rules.tsv
+          issue_title: "ZAP nightly: API"
+          artifact_name: zap-nightly-api
+
+      - name: Tear down cluster
+        if: always()
+        run: k3d cluster delete linktrace || true

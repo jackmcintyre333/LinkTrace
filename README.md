@@ -399,13 +399,16 @@ kubeconform.
 
 ### 1. Build and test (`docker-build-and-test`)
 
-1. Builds the API, frontend (includes the `npm run build` production build) and test images
+1. Builds the API, frontend (includes the `npm run build` production build) and test images,
+   and scans the API and frontend images with Trivy (results in **Security → Code scanning**)
 2. Creates a k3d cluster and deploys `k8s/overlays/local`, the same manifests
    used locally (`SKIP_BUILD=1 bash scripts/k8s_local.sh up`)
 3. Checks the ingress serves the frontend and proxies `/api/health`
 4. Runs `pytest` and `scripts/smoke_test.py` as pods in the cluster
    (`bash scripts/k8s_local.sh test`); on failure, dumps pod status and logs
-5. **Only if everything passed**, pushes the images to GitHub Container Registry:
+5. Runs a ZAP baseline scan against the ingress (report in the job summary)
+   and, on pull requests, fails on fixable high/critical image vulnerabilities
+6. **Only if everything passed**, pushes the images to GitHub Container Registry:
    - `ghcr.io/<owner>/linktrace-api`
    - `ghcr.io/<owner>/linktrace-frontend`
 
@@ -487,6 +490,13 @@ at `?ref=vX.Y.Z` and both images by digest. **Merging that PR is the deploy**;
 Argo CD syncs it. Reverting it rolls back. It needs the `GITOPS_PR_TOKEN`
 secret (a fine-grained token with Contents and Pull requests write on
 `linktrace-gitops` only). Details: [docs/deployment.md](docs/deployment.md).
+
+### Security scanning (`security.yml`)
+
+A separate workflow runs CodeQL, dependency review and a Trivy scan of the repo
+on pull requests and `main`, and nightly also scans the images production runs
+and runs a full ZAP scan against a throwaway cluster. What runs where, what
+blocks a merge, and how to triage findings: [SECURITY.md](SECURITY.md).
 
 Product analytics come from JSON events the app logs; see
 [docs/analytics-events.md](docs/analytics-events.md).
