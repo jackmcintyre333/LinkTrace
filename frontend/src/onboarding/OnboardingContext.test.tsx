@@ -112,20 +112,20 @@ describe("onboarding tour", () => {
     me.mockResolvedValue(makeUser());
     renderApp();
     await userEvent.click(await screen.findByRole("button", { name: "Start tour" }));
-    expect(await popoverTitle("This is Today")).toBeInTheDocument();
-    expect(screen.getByText("1 of 15")).toBeInTheDocument();
+    expect(await popoverTitle("Today")).toBeInTheDocument();
+    expect(screen.getByText("1 of 19")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(await popoverTitle("People")).toBeInTheDocument();
+    expect(await popoverTitle("What's on Today")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Skip tour" }));
     expect(completeOnboarding).toHaveBeenCalledWith("skipped", 2);
-    expect(screen.queryByRole("heading", { name: "People" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "What's on Today" })).not.toBeInTheDocument();
   });
 
   it("treats Esc as skipping", async () => {
     me.mockResolvedValue(makeUser());
     renderApp();
     await userEvent.click(await screen.findByRole("button", { name: "Start tour" }));
-    await popoverTitle("This is Today");
+    await popoverTitle("Today");
     await userEvent.keyboard("{Escape}");
     expect(completeOnboarding).toHaveBeenCalledWith("skipped", 1);
   });
@@ -146,7 +146,7 @@ describe("onboarding tour", () => {
     expect(await screen.findByRole("button", { name: "Start tour" })).toBeInTheDocument();
     expect(location).toBe("/");
     await userEvent.click(screen.getByRole("button", { name: "Start tour" }));
-    expect(await popoverTitle("This is Today")).toBeInTheDocument();
+    expect(await popoverTitle("Today")).toBeInTheDocument();
   });
 
   it("won't leave the name step without a name", async () => {
@@ -175,6 +175,21 @@ describe("onboarding tour", () => {
     expect(await popoverTitle("Where do things stand?")).toBeInTheDocument();
   });
 
+  it("points at the sidebar before each tab's details", async () => {
+    me.mockResolvedValue(makeUser());
+    saveStep("import", 7);
+    renderApp("/connections/import");
+    await popoverTitle("Bring in a spreadsheet");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await popoverTitle("Settings")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await popoverTitle("Get a nudge by email")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await popoverTitle("Add person")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await popoverTitle("Let's add your first person")).toBeInTheDocument();
+  });
+
   it("labels each popover with its tab", async () => {
     me.mockResolvedValue(makeUser());
     saveStep("import", 5);
@@ -191,8 +206,9 @@ describe("onboarding tour", () => {
     await popoverTitle("Filter by where things stand");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByText("Moving from People to Import")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Bring in a spreadsheet" })).not.toBeInTheDocument();
-    expect(await popoverTitle("Bring in a spreadsheet")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Import" })).not.toBeInTheDocument();
+    expect(await popoverTitle("Import")).toBeInTheDocument();
+    expect(document.querySelector('[data-tour="nav-import"]')).toBeInTheDocument();
     expect(location).toBe("/connections/import");
     await waitFor(() => expect(screen.queryByText("Moving from People to Import")).not.toBeInTheDocument());
   });
@@ -231,7 +247,7 @@ describe("onboarding tour", () => {
     expect(await popoverTitle("You're all set")).toBeInTheDocument();
     await waitFor(() => expect(location).toBe("/connections/c9"));
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
-    expect(completeOnboarding).toHaveBeenCalledWith("completed", 15);
+    expect(completeOnboarding).toHaveBeenCalledWith("completed", 19);
   });
 
   it("stays on the submit step when saving fails", async () => {

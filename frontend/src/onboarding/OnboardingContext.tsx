@@ -275,7 +275,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
       }
       const copy = (found && step.alt?.[found.name]) || step;
       const classes = ["lt-tour"];
-      if (found && !desktop && found.name.endsWith("-mobile")) classes.push("lt-tour-top");
+      if (found && !desktop && found.name.endsWith("-mobile") && !step.mobileTop) classes.push("lt-tour-top");
       const drv =
         driverRef.current ??
         driver({
@@ -312,7 +312,8 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
           onPrevClick: () => actions.current.back(),
           onCloseClick: () => actions.current.skip(),
           onPopoverRender: (popover) => {
-            const section = sectionFor(step.route);
+            // Sidebar steps are titled with the tab already.
+            const section = step.nav ? null : sectionFor(step.route);
             if (section && !popover.wrapper.querySelector(".lt-tour-section")) {
               const label = document.createElement("p");
               label.className = "lt-tour-section";

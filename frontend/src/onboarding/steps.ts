@@ -2,12 +2,16 @@ import type { ConnectionCreate } from "../types";
 
 export type StepId =
   | "welcome"
+  | "nav-today"
   | "today"
   | "nav-people"
   | "people-search"
   | "people-filters"
+  | "nav-import"
   | "import"
+  | "nav-settings"
   | "settings"
+  | "nav-add"
   | "form-linkedin"
   | "form-name"
   | "form-work"
@@ -32,8 +36,13 @@ export interface TourStep {
    * popover with nothing highlighted. If none turn up, the step is skipped.
    */
   anchors?: string[];
-  /** On phones the main nav is the bottom tab bar: anchor to `<name>-mobile`. */
+  /**
+   * A sidebar button. On phones it anchors to `<name>-mobile` instead, which
+   * sits in the bottom tab bar (popover as a top sheet) unless `mobileTop`.
+   */
   nav?: boolean;
+  /** The phone version of this nav anchor is in the top bar, not the tab bar. */
+  mobileTop?: boolean;
   title: string;
   description: string;
   /** Copy for when a later anchor in the list was the one found. */
@@ -76,10 +85,18 @@ export function buildSteps(form: FormSnapshot | null): TourStep[] {
   const steps: (TourStep | false)[] = [
     { id: "welcome", title: "Welcome", description: "" },
     {
+      id: "nav-today",
+      route: "/",
+      anchors: ["nav-today"],
+      nav: true,
+      title: "Today",
+      description: "Start here each day. Today shows who to reach out to and who's coming up next.",
+    },
+    {
       id: "today",
       route: "/",
       anchors: ["today-header"],
-      title: "This is Today",
+      title: "What's on Today",
       description:
         "Your daily page. “Reach out” lists anyone who is due for a follow-up, and “Coming up” shows who needs a follow-up in the next 30 days.",
     },
@@ -115,6 +132,14 @@ export function buildSteps(form: FormSnapshot | null): TourStep[] {
         "Narrow the list to Connected, Pending or Not connected. “Needs info” shows up when someone's profile has gaps to fill.",
     },
     {
+      id: "nav-import",
+      route: "/connections/import",
+      anchors: ["nav-import"],
+      nav: true,
+      title: "Import",
+      description: "Already keep a list of people somewhere? Import is where you bring it into LinkTrace.",
+    },
+    {
       id: "import",
       route: "/connections/import",
       anchors: ["import-upload"],
@@ -123,12 +148,29 @@ export function buildSteps(form: FormSnapshot | null): TourStep[] {
         "Already keep a list? Upload a CSV or Excel file of up to 1,000 rows. We'll guess which column is which, and you can set reminders for everyone in one go.",
     },
     {
+      id: "nav-settings",
+      route: "/settings",
+      anchors: ["nav-settings"],
+      nav: true,
+      title: "Settings",
+      description: "Your account, and how LinkTrace keeps in touch with you.",
+    },
+    {
       id: "settings",
       route: "/settings",
       anchors: ["settings-reminders"],
       title: "Get a nudge by email",
       description:
         "Turn on reminder emails and we'll email you when it's time to follow up with someone. Click “Turn on” now if you like, or come back any time.",
+    },
+    {
+      id: "nav-add",
+      route: NEW,
+      anchors: ["nav-add"],
+      nav: true,
+      mobileTop: true,
+      title: "Add person",
+      description: "Use this button any time you meet someone new. Let's use it now to add your first person.",
     },
     {
       id: "form-linkedin",

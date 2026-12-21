@@ -48,7 +48,7 @@ export function Layout() {
           <Wordmark />
         </Link>
 
-        <Link to="/connections/new" className="btn btn-primary mt-8 w-full">
+        <Link to="/connections/new" className="btn btn-primary mt-8 w-full" data-tour="nav-add">
           <Icon name="plus" />
           Add person
         </Link>
@@ -90,7 +90,7 @@ export function Layout() {
           <Wordmark />
         </Link>
         <div className="flex items-center gap-1">
-          <Link to="/connections/new" className="btn btn-primary btn-sm" aria-label="Add person">
+          <Link to="/connections/new" className="btn btn-primary btn-sm" aria-label="Add person" data-tour="nav-add-mobile">
             <Icon name="plus" />
             Add
           </Link>
