@@ -1,8 +1,9 @@
 import logging
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.deps import CurrentUser, DbSession
+from app.api.rate_limit import limit_subscribe
 from app.models.user import User
 from app.schemas.notifications import NotificationSettings, SubscribeResponse, TokenRequest
 from app.services import notification_prefs
@@ -26,7 +27,7 @@ def get_settings(current_user: CurrentUser) -> NotificationSettings:
     return _settings(current_user)
 
 
-@router.post("/email/subscribe", response_model=SubscribeResponse)
+@router.post("/email/subscribe", response_model=SubscribeResponse, dependencies=[Depends(limit_subscribe)])
 def subscribe(db: DbSession, current_user: CurrentUser) -> SubscribeResponse:
     try:
         sent = notification_prefs.subscribe(db, current_user)

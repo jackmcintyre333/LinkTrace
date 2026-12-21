@@ -26,12 +26,22 @@ class Limit:
     window_seconds: int
 
 
-# Password guessing against one account, from anywhere.
+# Password guessing against one account from one client. Keyed on the pair,
+# not the email alone: a per-email counter let anyone lock any user out of
+# login by sending ~10 bad passwords for their address.
 LOGIN_PER_EMAIL = Limit("login-email", 10, 15 * 60)
 # One client trying many accounts.
 LOGIN_PER_IP = Limit("login-ip", 30, 60)
-# Each enrich call can hit a paid outside API.
+# Each enrich call can hit a paid outside API. Accounts are free, so the
+# per-user limit alone is multiplied by however many accounts one person
+# registers; the per-IP and global limits cap that.
 ENRICH_PER_USER = Limit("enrich-user", 30, 60 * 60)
+ENRICH_PER_IP = Limit("enrich-ip", 60, 60 * 60)
+ENRICH_TOTAL = Limit("enrich-total", 1000, 60 * 60)
+# Account creation from one client (also slows probing which emails exist).
+REGISTER_PER_IP = Limit("register-ip", 10, 60 * 60)
+# Each subscribe call can send a confirmation email.
+SUBSCRIBE_PER_USER = Limit("subscribe-user", 3, 60 * 60)
 
 
 async def check(redis: OptionalRedis, limit: Limit, subject: str) -> None:
@@ -61,13 +71,27 @@ async def check(redis: OptionalRedis, limit: Limit, subject: str) -> None:
         )
 
 
-async def limit_login(payload: UserLogin, request: Request, redis: RedisDep) -> None:
+def client_ip(request: Request) -> str:
     # request.client.host is the real client: uvicorn resolves it from
     # X-Forwarded-For (see FORWARDED_ALLOW_IPS in the Dockerfile).
-    ip = request.client.host if request.client else "unknown"
+    return request.client.host if request.client else "unknown"
+
+
+async def limit_login(payload: UserLogin, request: Request, redis: RedisDep) -> None:
+    ip = client_ip(request)
     await check(redis, LOGIN_PER_IP, ip)
-    await check(redis, LOGIN_PER_EMAIL, payload.email.strip().lower())
+    await check(redis, LOGIN_PER_EMAIL, f"{payload.email.strip().lower()}:{ip}")
 
 
-async def limit_enrich(user_id: CurrentUserId, redis: RedisDep) -> None:
+async def limit_register(request: Request, redis: RedisDep) -> None:
+    await check(redis, REGISTER_PER_IP, client_ip(request))
+
+
+async def limit_subscribe(user_id: CurrentUserId, redis: RedisDep) -> None:
+    await check(redis, SUBSCRIBE_PER_USER, str(user_id))
+
+
+async def limit_enrich(user_id: CurrentUserId, request: Request, redis: RedisDep) -> None:
     await check(redis, ENRICH_PER_USER, str(user_id))
+    await check(redis, ENRICH_PER_IP, client_ip(request))
+    await check(redis, ENRICH_TOTAL, "all")

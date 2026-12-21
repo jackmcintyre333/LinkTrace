@@ -76,7 +76,7 @@ def test_login_works_when_redis_is_down(tmp_path):
 def test_login_counter_expires_in_redis(redis_client, fake_redis):
     _register(redis_client)
     _login(redis_client)
-    ttl = asyncio.run(fake_redis.ttl("linktrace:rl:login-email:user@example.com"))
+    ttl = asyncio.run(fake_redis.ttl("linktrace:rl:login-email:user@example.com:testclient"))
     assert 0 < ttl <= 900
 
 
@@ -174,3 +174,42 @@ def test_enrich_works_when_redis_is_down(tmp_path, fake_enrichment_api):
         assert _enrich(client, headers).json()["enriched"] is True
         assert _enrich(client, headers).json()["enriched"] is True
     assert len(fake_enrichment_api) == 2
+
+
+def test_login_lockout_does_not_block_other_clients(redis_client, monkeypatch):
+    # Bad passwords from one client must not lock the owner out from theirs
+    # (security audit 2026-12-21, F-c0ed307184).
+    from app.api import rate_limit
+
+    monkeypatch.setattr(rate_limit, "LOGIN_PER_EMAIL", rate_limit.Limit("login-email", 3, 900))
+    monkeypatch.setattr(rate_limit, "client_ip", lambda request: request.headers.get("X-Test-IP", "owner"))
+    _register(redis_client)
+    for _ in range(5):
+        redis_client.post(
+            "/auth/login",
+            json={"email": "user@example.com", "password": "wrong-password"},
+            headers={"X-Test-IP": "attacker"},
+        )
+    assert _login(redis_client).status_code == 200
+
+
+def test_register_limited_per_ip(redis_client, monkeypatch):
+    from app.api import rate_limit
+
+    monkeypatch.setattr(rate_limit, "REGISTER_PER_IP", rate_limit.Limit("register-ip", 2, 3600))
+    for i in range(2):
+        assert redis_client.post("/auth/register", json={"email": f"u{i}@example.com", "password": "securepass123"}).status_code == 201
+    blocked = redis_client.post("/auth/register", json={"email": "u9@example.com", "password": "securepass123"})
+    assert blocked.status_code == 429
+
+
+def test_subscribe_limited_per_user(redis_client, monkeypatch):
+    from app.api import rate_limit
+
+    monkeypatch.setattr(rate_limit, "SUBSCRIBE_PER_USER", rate_limit.Limit("subscribe-user", 2, 3600))
+    _register(redis_client)
+    token = _login(redis_client).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    for _ in range(2):
+        assert redis_client.post("/notifications/email/subscribe", headers=headers).status_code == 200
+    assert redis_client.post("/notifications/email/subscribe", headers=headers).status_code == 429

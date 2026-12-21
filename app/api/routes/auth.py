@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import analytics
 from app.api.deps import CurrentUser, DbSession
-from app.api.rate_limit import limit_login
+from app.api.rate_limit import limit_login, limit_register
 from app.auth.jwt import create_access_token
 from app.schemas.auth import OnboardingUpdate, TokenResponse, UserLogin, UserRegister, UserResponse
 from app.services import user as user_service
@@ -13,7 +13,12 @@ from app.services import user as user_service
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit_register)],
+)
 def register(payload: UserRegister, db: DbSession) -> UserResponse:
     if user_service.get_user_by_email(db, payload.email.lower()):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
