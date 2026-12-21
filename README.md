@@ -267,7 +267,7 @@ Services:
 | `db` | Postgres 16 |
 | `redis` | Redis 7 for rate limits and the enrichment cache; in memory only, no host port (see [Redis](#redis)) |
 | `api` | FastAPI app (runs migrations on startup) |
-| `frontend` | React app (nginx on port 5173 → container port 80) |
+| `frontend` | React app (nginx on port 5173 → container port 8080) |
 | `reminder-worker` | Sends follow-up reminder emails every 15 minutes (see [Reminder emails](#reminder-emails)) |
 | `adminer` | Database browser on port 8080 (profile `tools`) |
 
@@ -300,6 +300,34 @@ docker compose ps
 docker ps
 docker images
 ```
+
+### Debugging the distroless images
+
+The production images have no shell, package manager or curl/wget, and run as
+non-root (uid 65532). The api image is `gcr.io/distroless/python3-debian13`
+with the app's venv on top; the frontend is `cgr.dev/chainguard/nginx`, which
+listens on **8080** (not 80). `docker compose exec api sh` and
+`kubectl exec ... -- sh` therefore fail. Instead:
+
+```sh
+# Python and nginx are there, so many checks need no shell
+docker compose exec api python -c "import app.main"
+docker compose exec frontend nginx -T              # dump the nginx config
+
+# Kubernetes: attach a throwaway busybox that shares the api's process namespace
+# (debug needs a pod name, not deploy/api)
+pod=$(kubectl -n linktrace get pod -l app.kubernetes.io/name=api -o name | head -1)
+kubectl -n linktrace debug -it "$pod" --image=busybox:1.37 --target=api --profile=general -- sh
+#   the app's files are then under /proc/1/root/app
+
+# The same bases with a busybox shell (:debug variants)
+docker run --rm -it --entrypoint sh gcr.io/distroless/python3-debian13:debug-nonroot
+docker run --rm -it --entrypoint sh cgr.dev/chainguard/nginx:latest-dev
+```
+
+For a one-off command in the api image, override the entrypoint with `python`
+(`docker run --rm --entrypoint python linktrace-api:dev -c "..."`), as the
+reminder worker does. pip is not in the image.
 
 ## Run on Kubernetes (local k3s via k3d)
 
