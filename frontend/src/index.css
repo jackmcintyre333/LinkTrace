@@ -8,7 +8,7 @@
  */
 @theme {
   --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Fraunces", ui-serif, Georgia, serif;
+  --font-display: "Playfair Display", ui-serif, Georgia, serif;
 
   --color-paper: #f5f2ea;
   --color-surface: #fffdf8;
@@ -108,7 +108,6 @@
 
 @layer components {
   .font-display {
-    font-variation-settings: "SOFT" 50;
     letter-spacing: -0.01em;
   }
 
