@@ -101,7 +101,7 @@ export function ConnectionsPage() {
       />
 
       <div className="space-y-3">
-        <label className="relative block">
+        <label className="relative block" data-tour="people-search">
           <span className="sr-only">Search people</span>
           <Icon
             name="search"
@@ -121,7 +121,7 @@ export function ConnectionsPage() {
           </span>
         </label>
 
-        <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+        <div data-tour="people-filters" className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
           <div role="group" aria-label="Filter by status" className="flex gap-1.5">
             {visibleFilters.map((f) => (
               <button
@@ -177,6 +177,7 @@ export function ConnectionsPage() {
       {filtered.length === 0 ? (
         connections.length === 0 ? (
           <EmptyState
+            tour="people-empty"
             icon="people"
             title="No one here yet"
             action={

@@ -1,0 +1,214 @@
+import type { ConnectionCreate } from "../types";
+
+export type StepId =
+  | "welcome"
+  | "today"
+  | "nav-people"
+  | "people-search"
+  | "people-filters"
+  | "import"
+  | "settings"
+  | "form-linkedin"
+  | "form-name"
+  | "form-work"
+  | "form-contact"
+  | "form-status"
+  | "form-first-interaction"
+  | "form-followup"
+  | "form-source"
+  | "form-notes"
+  | "form-submit"
+  | "done";
+
+/** What the tour can see of the Add person form while it's open. */
+export type FormSnapshot = ConnectionCreate;
+
+export interface TourStep {
+  id: StepId;
+  /** Navigate here first. Omitted: stay on whatever page is open. */
+  route?: string;
+  /**
+   * `data-tour` names to highlight, first one found wins. Omitted: a centered
+   * popover with nothing highlighted. If none turn up, the step is skipped.
+   */
+  anchors?: string[];
+  /** On phones the main nav is the bottom tab bar: anchor to `<name>-mobile`. */
+  nav?: boolean;
+  title: string;
+  description: string;
+  /** Copy for when a later anchor in the list was the one found. */
+  alt?: Record<string, { title: string; description: string }>;
+  /** Optional field: Next reads "Skip" until something's filled in. */
+  filled?: (form: FormSnapshot) => boolean;
+  /** Next stays disabled until this holds; `hint` explains why. */
+  requires?: { check: (form: FormSnapshot) => boolean; hint: string };
+  /** The user does the step themselves (e.g. clicks a real button): no Next. */
+  waitForUser?: boolean;
+  /** The last step: Next becomes Finish and completes the tour. */
+  final?: boolean;
+}
+
+const has = (v: string | null | undefined) => !!v?.trim();
+
+export function hasIdentifier(f: FormSnapshot): boolean {
+  return has(f.first_name) || has(f.last_name) || has(f.email) || has(f.linkedin_url);
+}
+
+const NEW = "/connections/new";
+
+/**
+ * The whole tour, in order. Built from the Add person form's state, because
+ * the first-interaction and follow-up steps only exist for Connected people.
+ */
+export function buildSteps(form: FormSnapshot | null): TourStep[] {
+  const connected = form?.status === "connected";
+  const steps: (TourStep | false)[] = [
+    { id: "welcome", title: "Welcome", description: "" },
+    {
+      id: "today",
+      route: "/",
+      anchors: ["today-header"],
+      title: "This is Today",
+      description:
+        "Your daily page. “Reach out” lists anyone who's due a follow-up, and “Coming up” shows who's next over the coming 30 days.",
+    },
+    {
+      id: "nav-people",
+      route: "/connections",
+      anchors: ["nav-people"],
+      nav: true,
+      title: "People",
+      description:
+        "Everyone you know lives here: one ledger, with how you met, what you talked about and when you last spoke.",
+    },
+    {
+      id: "people-search",
+      route: "/connections",
+      anchors: ["people-search", "people-empty"],
+      title: "Find anyone in seconds",
+      description:
+        "Search names, companies and notes. Press / anywhere on this page to jump straight here.",
+      alt: {
+        "people-empty": {
+          title: "Your people will appear here",
+          description:
+            "Once you've added someone, you can search names, companies and notes. Press / to jump to search.",
+        },
+      },
+    },
+    {
+      id: "people-filters",
+      route: "/connections",
+      anchors: ["people-filters"],
+      title: "Filter by where things stand",
+      description:
+        "Narrow the list to Connected, Pending or Not connected. “Needs info” shows up when someone's profile has gaps to fill.",
+    },
+    {
+      id: "import",
+      route: "/connections/import",
+      anchors: ["import-upload"],
+      title: "Bring in a spreadsheet",
+      description:
+        "Already keep a list? Upload a CSV or Excel file of up to 1,000 rows. We'll guess which column is which, and you can set reminders for everyone in one go.",
+    },
+    {
+      id: "settings",
+      route: "/settings",
+      anchors: ["settings-reminders"],
+      title: "Get a nudge by email",
+      description:
+        "Turn on reminder emails and we'll write when it's time to follow up with someone. Click “Turn on” now if you like, or come back any time.",
+    },
+    {
+      id: "form-linkedin",
+      route: NEW,
+      anchors: ["form-linkedin"],
+      title: "Let's add your first person",
+      description:
+        "Think of someone you've met recently. If they're on LinkedIn, paste their profile link and we'll fill in what we can.",
+      filled: (f) => has(f.linkedin_url),
+    },
+    {
+      id: "form-name",
+      route: NEW,
+      anchors: ["form-name"],
+      title: "Who are they?",
+      description: "Their first and last name, as you'd say it.",
+      filled: (f) => has(f.first_name) || has(f.last_name),
+    },
+    {
+      id: "form-work",
+      route: NEW,
+      anchors: ["form-work"],
+      title: "What do they do?",
+      description: "A job title and company help you remember the context later. Skip it if you're not sure.",
+      filled: (f) => has(f.job_title) || has(f.company),
+    },
+    {
+      id: "form-contact",
+      route: NEW,
+      anchors: ["form-contact"],
+      title: "How to reach them",
+      description:
+        "An email, phone number or LinkedIn link. To save someone you need at least a name, email or LinkedIn.",
+      requires: { check: hasIdentifier, hint: "Add a name, email or LinkedIn to continue." },
+    },
+    {
+      id: "form-status",
+      route: NEW,
+      anchors: ["form-status"],
+      title: "Where do things stand?",
+      description:
+        "Pick Connected if you've already spoken or are connected on LinkedIn. Connected people get follow-up reminders, so it's the one to choose if you want a nudge.",
+    },
+    connected && {
+      id: "form-first-interaction",
+      route: NEW,
+      anchors: ["form-first-interaction"],
+      title: "Your first interaction",
+      description:
+        "Log how you met or last spoke, or choose “No interaction yet”. Its date counts as when you connected.",
+    },
+    connected && {
+      id: "form-followup",
+      route: NEW,
+      anchors: ["form-followup"],
+      title: "When to check back in",
+      description:
+        "This sets your next follow-up. When it comes due they'll show up on Today, and in your inbox if reminder emails are on.",
+    },
+    {
+      id: "form-source",
+      route: NEW,
+      anchors: ["form-source"],
+      title: "How you met",
+      description: "A conference, an intro from a friend, a class. Future you will thank you.",
+      filled: (f) => has(f.source),
+    },
+    {
+      id: "form-notes",
+      route: NEW,
+      anchors: ["form-notes"],
+      title: "What's worth remembering",
+      description: "Anything personal: what you talked about, what they care about, how you could help each other.",
+      filled: (f) => has(f.notes_summary),
+    },
+    {
+      id: "form-submit",
+      route: NEW,
+      anchors: ["form-submit"],
+      title: "Add them to your ledger",
+      description: "Click “Add to ledger” to save. You can change anything later.",
+      waitForUser: true,
+    },
+    {
+      id: "done",
+      title: "You're all set",
+      description:
+        "That's your first person in the ledger. Add people as you meet them, or import a sheet, and LinkTrace will tell you when it's time to reach out.",
+      final: true,
+    },
+  ];
+  return steps.filter((s): s is TourStep => s !== false);
+}

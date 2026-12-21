@@ -1,0 +1,225 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import App from "../App";
+import { api } from "../api/client";
+import { AuthProvider } from "../context/AuthContext";
+import type { User } from "../types";
+import { STORAGE_KEY } from "./OnboardingContext";
+import type { StepId } from "./steps";
+
+vi.mock("driver.js", () => import("../test/fakeDriver"));
+
+vi.mock("../api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api/client")>();
+  return {
+    ...actual,
+    api: {
+      me: vi.fn(),
+      completeOnboarding: vi.fn(),
+      listConnections: vi.fn(),
+      upcomingReminders: vi.fn(),
+      notificationSettings: vi.fn(),
+      createConnection: vi.fn(),
+      enrichLinkedIn: vi.fn(),
+      getConnection: vi.fn(() => new Promise(() => {})),
+      listInteractions: vi.fn(() => new Promise(() => {})),
+    },
+  };
+});
+
+const me = vi.mocked(api.me);
+const completeOnboarding = vi.mocked(api.completeOnboarding);
+
+function makeUser(overrides: Partial<User> = {}): User {
+  return {
+    id: "u1",
+    email: "ada@example.com",
+    first_name: "Ada",
+    last_name: null,
+    onboarding_completed_at: null,
+    ...overrides,
+  };
+}
+
+let location = "";
+function LocationSpy() {
+  location = useLocation().pathname;
+  return null;
+}
+
+function renderApp(path = "/") {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <AuthProvider>
+        <App />
+        <LocationSpy />
+      </AuthProvider>
+    </MemoryRouter>,
+  );
+}
+
+function saveStep(stepId: StepId, stepIndex = 0) {
+  sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ active: true, stepIndex, stepId, userId: "u1" }));
+}
+
+const popoverTitle = (name: string) => screen.findByRole("heading", { name });
+
+beforeEach(() => {
+  sessionStorage.clear();
+  vi.mocked(api.listConnections).mockResolvedValue([]);
+  vi.mocked(api.upcomingReminders).mockResolvedValue([]);
+  vi.mocked(api.notificationSettings).mockResolvedValue({
+    email: "ada@example.com",
+    email_notifications_enabled: false,
+    email_notifications_confirmed: false,
+  } as Awaited<ReturnType<typeof api.notificationSettings>>);
+  completeOnboarding.mockResolvedValue(makeUser({ onboarding_completed_at: "2026-12-21T10:00:00Z" }));
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("onboarding tour", () => {
+  it("opens the welcome modal for someone who hasn't seen it", async () => {
+    me.mockResolvedValue(makeUser());
+    renderApp();
+    expect(await screen.findByRole("heading", { name: "A ledger for the people you know." })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start tour" })).toBeInTheDocument();
+  });
+
+  it("stays out of the way once it's been done", async () => {
+    me.mockResolvedValue(makeUser({ onboarding_completed_at: "2026-12-01T10:00:00Z" }));
+    renderApp();
+    await screen.findByText("Your ledger is empty");
+    expect(screen.queryByRole("button", { name: "Start tour" })).not.toBeInTheDocument();
+    expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
+  });
+
+  it("records Skip for now as skipped at step 0", async () => {
+    me.mockResolvedValue(makeUser());
+    renderApp();
+    await userEvent.click(await screen.findByRole("button", { name: "Skip for now" }));
+    expect(completeOnboarding).toHaveBeenCalledWith("skipped", 0);
+    expect(screen.queryByRole("button", { name: "Start tour" })).not.toBeInTheDocument();
+    expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
+  });
+
+  it("records the step when skipped partway through", async () => {
+    me.mockResolvedValue(makeUser());
+    renderApp();
+    await userEvent.click(await screen.findByRole("button", { name: "Start tour" }));
+    expect(await popoverTitle("This is Today")).toBeInTheDocument();
+    expect(screen.getByText("1 of 15")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await popoverTitle("People")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Skip tour" }));
+    expect(completeOnboarding).toHaveBeenCalledWith("skipped", 2);
+    expect(screen.queryByRole("heading", { name: "People" })).not.toBeInTheDocument();
+  });
+
+  it("treats Esc as skipping", async () => {
+    me.mockResolvedValue(makeUser());
+    renderApp();
+    await userEvent.click(await screen.findByRole("button", { name: "Start tour" }));
+    await popoverTitle("This is Today");
+    await userEvent.keyboard("{Escape}");
+    expect(completeOnboarding).toHaveBeenCalledWith("skipped", 1);
+  });
+
+  it("resumes at the saved step after a refresh", async () => {
+    me.mockResolvedValue(makeUser());
+    saveStep("import", 5);
+    renderApp("/");
+    expect(await popoverTitle("Bring in a spreadsheet")).toBeInTheDocument();
+    expect(location).toBe("/connections/import");
+    expect(screen.queryByRole("button", { name: "Start tour" })).not.toBeInTheDocument();
+  });
+
+  it("replays from Settings even when already done", async () => {
+    me.mockResolvedValue(makeUser({ onboarding_completed_at: "2026-12-01T10:00:00Z" }));
+    renderApp("/settings");
+    await userEvent.click(await screen.findByRole("button", { name: "Replay welcome tour" }));
+    expect(await screen.findByRole("button", { name: "Start tour" })).toBeInTheDocument();
+    expect(location).toBe("/");
+    await userEvent.click(screen.getByRole("button", { name: "Start tour" }));
+    expect(await popoverTitle("This is Today")).toBeInTheDocument();
+  });
+
+  it("won't leave the contact step without a name, email or LinkedIn", async () => {
+    me.mockResolvedValue(makeUser());
+    saveStep("form-contact");
+    renderApp("/connections/new");
+    await popoverTitle("How to reach them");
+    expect(screen.getByText("Add a name, email or LinkedIn to continue.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+
+    await userEvent.type(screen.getByLabelText("Email"), "grace@example.com");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Next" })).toBeEnabled());
+    expect(screen.queryByText("Add a name, email or LinkedIn to continue.")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await popoverTitle("Where do things stand?")).toBeInTheDocument();
+  });
+
+  it("shows Skip on optional steps until something is filled in", async () => {
+    me.mockResolvedValue(makeUser());
+    saveStep("form-work");
+    renderApp("/connections/new");
+    await popoverTitle("What do they do?");
+    expect(screen.getByRole("button", { name: "Skip" })).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Company"), "Navy");
+    expect(await screen.findByRole("button", { name: "Next" })).toBeInTheDocument();
+  });
+
+  it("asks about the first interaction and follow-up only for Connected people", async () => {
+    me.mockResolvedValue(makeUser());
+    saveStep("form-status");
+    renderApp("/connections/new");
+    await popoverTitle("Where do things stand?");
+    await userEvent.click(screen.getByRole("radio", { name: "Connected" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await popoverTitle("Your first interaction")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await popoverTitle("When to check back in")).toBeInTheDocument();
+    expect(screen.getByText(/in your inbox if reminder emails are on/)).toBeInTheDocument();
+  });
+
+  it("goes straight to How you met when not Connected", async () => {
+    me.mockResolvedValue(makeUser());
+    saveStep("form-status");
+    renderApp("/connections/new");
+    await popoverTitle("Where do things stand?");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await popoverTitle("How you met")).toBeInTheDocument();
+  });
+
+  it("finishes after the first person is saved", async () => {
+    me.mockResolvedValue(makeUser());
+    vi.mocked(api.createConnection).mockResolvedValue({ id: "c9" } as Awaited<ReturnType<typeof api.createConnection>>);
+    saveStep("form-submit");
+    renderApp("/connections/new");
+    await popoverTitle("Add them to your ledger");
+    expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("First name"), "Grace");
+    await userEvent.click(screen.getByRole("button", { name: "Add to ledger" }));
+    expect(await popoverTitle("You're all set")).toBeInTheDocument();
+    await waitFor(() => expect(location).toBe("/connections/c9"));
+    await userEvent.click(screen.getByRole("button", { name: "Finish" }));
+    expect(completeOnboarding).toHaveBeenCalledWith("completed", 15);
+  });
+
+  it("stays on the submit step when saving fails", async () => {
+    me.mockResolvedValue(makeUser());
+    vi.mocked(api.createConnection).mockRejectedValue(new Error("Server said no"));
+    saveStep("form-submit");
+    renderApp("/connections/new");
+    await popoverTitle("Add them to your ledger");
+    await userEvent.type(screen.getByLabelText("First name"), "Grace");
+    await userEvent.click(screen.getByRole("button", { name: "Add to ledger" }));
+    expect(await screen.findByText("Server said no")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Add them to your ledger" })).toBeInTheDocument();
+    expect(location).toBe("/connections/new");
+  });
+});

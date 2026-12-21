@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { Icon } from "../components/Icon";
 import { Alert, Avatar, PageHeader } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
+import { useOnboarding } from "../onboarding/OnboardingContext";
 import type { NotificationSettings, SubscribeResponse } from "../types";
 
 export function SettingsPage() {
   const { user } = useAuth();
+  const tour = useOnboarding();
+  const navigate = useNavigate();
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -65,7 +69,7 @@ export function SettingsPage() {
         </section>
       )}
 
-      <section className="card overflow-hidden" aria-labelledby="reminders-heading">
+      <section className="card overflow-hidden" aria-labelledby="reminders-heading" data-tour="settings-reminders">
         <div className="flex items-start gap-4 p-5 sm:p-6">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-sunken text-ink-2">
             <Icon name="bell" className="size-[18px]" />
@@ -143,6 +147,30 @@ export function SettingsPage() {
 
       {notice && <Alert tone="success">{notice}</Alert>}
       {error && <Alert>{error}</Alert>}
+
+      {tour && (
+        <section
+          className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6"
+          aria-labelledby="tour-heading"
+        >
+          <div className="min-w-0">
+            <h2 id="tour-heading" className="font-display text-lg font-medium">
+              Welcome tour
+            </h2>
+            <p className="mt-1 text-sm text-ink-2">A two-minute walk through LinkTrace, from Today to your first person.</p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary shrink-0"
+            onClick={() => {
+              tour.startTour();
+              navigate("/");
+            }}
+          >
+            Replay welcome tour
+          </button>
+        </section>
+      )}
     </div>
   );
 }

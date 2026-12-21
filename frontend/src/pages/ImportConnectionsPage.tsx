@@ -486,6 +486,7 @@ function DropZone({ busy, onFile }: { busy: boolean; onFile: (file: File | undef
 
   return (
     <label
+      data-tour="import-upload"
       onDragOver={(e) => {
         e.preventDefault();
         setOver(true);

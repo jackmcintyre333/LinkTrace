@@ -1,11 +1,13 @@
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { ConnectionForm } from "../components/ConnectionForm";
+import { useOnboarding } from "../onboarding/OnboardingContext";
 import { PageHeader } from "../components/ui";
 import type { ConnectionCreate } from "../types";
 
 export function NewConnectionPage() {
   const navigate = useNavigate();
+  const tour = useOnboarding();
 
   return (
     <div className="mx-auto max-w-2xl space-y-8">
@@ -19,6 +21,7 @@ export function NewConnectionPage() {
         <ConnectionForm
           submitLabel="Add to ledger"
           onCancel={() => navigate(-1)}
+          onFormChange={tour?.reportForm}
           onEnrich={async (url) => {
             const result = await api.enrichLinkedIn(url);
             return {
@@ -33,6 +36,7 @@ export function NewConnectionPage() {
           }}
           onSubmit={async (data: ConnectionCreate) => {
             const created = await api.createConnection(data);
+            tour?.connectionCreated();
             navigate(`/connections/${created.id}`);
           }}
         />

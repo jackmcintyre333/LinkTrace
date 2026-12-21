@@ -70,28 +70,32 @@ export function FirstInteractionFields({ value, onChange, noInteraction, connect
   const id = useId();
   return (
     <div className="space-y-5">
-      <Choice
-        name={`${id}-mode`}
-        legend="First interaction"
-        value={value.mode}
-        options={MODE_OPTIONS}
-        onChange={(mode) => onChange({ ...value, mode })}
-        hint={value.mode === "log" ? "Its date counts as when you connected." : undefined}
-      />
-      {value.mode === "log" ? (
-        <InteractionFields
-          value={value.draft}
-          onChange={(draft) => onChange({ ...value, draft })}
-          notesLabel="Interaction notes"
+      <div className="space-y-5" data-tour="form-first-interaction">
+        <Choice
+          name={`${id}-mode`}
+          legend="First interaction"
+          value={value.mode}
+          options={MODE_OPTIONS}
+          onChange={(mode) => onChange({ ...value, mode })}
+          hint={value.mode === "log" ? "Its date counts as when you connected." : undefined}
         />
-      ) : (
-        noInteraction
-      )}
-      <FollowupPicker
-        value={value.followup}
-        onChange={(followup) => onChange({ ...value, followup })}
-        anchor={followupAnchor(value, connectedDay)}
-      />
+        {value.mode === "log" ? (
+          <InteractionFields
+            value={value.draft}
+            onChange={(draft) => onChange({ ...value, draft })}
+            notesLabel="Interaction notes"
+          />
+        ) : (
+          noInteraction
+        )}
+      </div>
+      <div data-tour="form-followup">
+        <FollowupPicker
+          value={value.followup}
+          onChange={(followup) => onChange({ ...value, followup })}
+          anchor={followupAnchor(value, connectedDay)}
+        />
+      </div>
     </div>
   );
 }
