@@ -8,6 +8,7 @@ import type {
   ImportPreview,
   ImportResult,
   ImportRow,
+  OnboardingOutcome,
   Interaction,
   InteractionCreate,
   InteractionUpdate,
@@ -106,6 +107,12 @@ export const api = {
     }, false),
 
   me: () => request<User>("/auth/me"),
+
+  completeOnboarding: (outcome: OnboardingOutcome, step: number) =>
+    request<User>("/auth/me/onboarding", {
+      method: "POST",
+      body: JSON.stringify({ outcome, step }),
+    }),
 
   listConnections: () => request<Connection[]>("/connections"),
 

@@ -25,7 +25,11 @@ export interface User {
   email: string;
   first_name: string | null;
   last_name: string | null;
+  /** When the first-run tour was finished or skipped; null = show it. */
+  onboarding_completed_at: string | null;
 }
+
+export type OnboardingOutcome = "completed" | "skipped";
 
 export interface Connection {
   id: string;

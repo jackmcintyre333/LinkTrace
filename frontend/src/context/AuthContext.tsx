@@ -21,6 +21,8 @@ interface AuthContextValue {
     lastName?: string,
   ) => Promise<void>;
   logout: () => void;
+  /** Replace the signed-in user, e.g. with what an API call returned. */
+  updateUser: (user: User) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -78,7 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, login, register, logout }),
+    () => ({ user, loading, login, register, logout, updateUser: setUser }),
     [user, loading, login, register, logout],
   );
 

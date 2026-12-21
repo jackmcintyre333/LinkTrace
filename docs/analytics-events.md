@@ -23,6 +23,8 @@ Analytics instead.
 | `connection_added` | `POST /connections` | `user_id`, `status` |
 | `interaction_logged` | `POST /connections/{id}/interactions` | `user_id`, `interaction_type` |
 | `spreadsheet_imported` | `POST /connections/import` | `user_id`, `created`, `duplicates`, `failed` |
+| `onboarding_completed` | `POST /auth/me/onboarding` with `outcome: "completed"` | `user_id`, `step`, `replay` |
+| `onboarding_skipped` | `POST /auth/me/onboarding` with `outcome: "skipped"` | `user_id`, `step`, `replay` |
 | `reminder_sent` | reminder worker, after Resend accepts the email | `user_id` |
 
 Every event also has `type: "business_event"`, `event` and `ts` (UTC, to the

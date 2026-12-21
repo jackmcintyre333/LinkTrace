@@ -94,14 +94,17 @@ export function EmptyState({
   title,
   children,
   action,
+  tour,
 }: {
+  /** `data-tour` anchor for the onboarding tour. */
+  tour?: string;
   icon?: Parameters<typeof Icon>[0]["name"];
   title: string;
   children?: ReactNode;
   action?: ReactNode;
 }) {
   return (
-    <div className="rounded-2xl border border-dashed border-line-strong px-6 py-12 text-center">
+    <div data-tour={tour} className="rounded-2xl border border-dashed border-line-strong px-6 py-12 text-center">
       {icon && (
         <span className="mx-auto mb-4 flex size-11 items-center justify-center rounded-full bg-sunken text-ink-3">
           <Icon name={icon} className="size-5" />

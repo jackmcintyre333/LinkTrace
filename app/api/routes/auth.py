@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 
@@ -5,7 +7,7 @@ from app import analytics
 from app.api.deps import CurrentUser, DbSession
 from app.api.rate_limit import limit_login
 from app.auth.jwt import create_access_token
-from app.schemas.auth import TokenResponse, UserLogin, UserRegister, UserResponse
+from app.schemas.auth import OnboardingUpdate, TokenResponse, UserLogin, UserRegister, UserResponse
 from app.services import user as user_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -39,4 +41,20 @@ def login(payload: UserLogin, db: DbSession) -> TokenResponse:
 
 @router.get("/me", response_model=UserResponse)
 def me(current_user: CurrentUser) -> UserResponse:
+    return UserResponse.model_validate(current_user)
+
+
+@router.post("/me/onboarding", response_model=UserResponse)
+def complete_onboarding(payload: OnboardingUpdate, current_user: CurrentUser, db: DbSession) -> UserResponse:
+    """Record that the first-run tour was finished or skipped. Keeps the first timestamp on replays."""
+    replay = current_user.onboarding_completed_at is not None
+    if not replay:
+        current_user.onboarding_completed_at = datetime.now(UTC)
+        db.commit()
+    analytics.emit(
+        f"onboarding_{payload.outcome}",
+        user_id=current_user.id,
+        step=payload.step,
+        replay=replay,
+    )
     return UserResponse.model_validate(current_user)

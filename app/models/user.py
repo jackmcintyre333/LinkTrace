@@ -23,6 +23,9 @@ class User(Base, TimestampMixin):
     )
     email_notifications_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    # Set when the user finishes or skips the first-run tour; null means show it.
+    onboarding_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     # passive_deletes hands child cleanup to the database's ON DELETE CASCADE.
     # Without it, deleting a user makes SQLAlchemy first UPDATE every child row
     # to user_id = NULL, which violates NOT NULL and the append-only trigger.

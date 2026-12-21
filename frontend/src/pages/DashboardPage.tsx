@@ -66,7 +66,7 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-12">
-      <header>
+      <header data-tour="today-header">
         <p className="eyebrow">{today}</p>
         <h1 className="mt-2 font-display text-[2.4rem] leading-[1.1] font-medium text-balance sm:text-5xl">
           {greeting()}

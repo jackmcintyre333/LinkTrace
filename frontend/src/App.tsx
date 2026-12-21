@@ -12,6 +12,7 @@ import { ReviewMissingInfoPage } from "./pages/ReviewMissingInfoPage";
 import { ConnectionDetailPage } from "./pages/ConnectionDetailPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { EmailLinkPage } from "./pages/EmailLinkPage";
+import { OnboardingProvider } from "./onboarding/OnboardingContext";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -79,7 +80,10 @@ export default function App() {
       <Route
         element={
           <ProtectedRoute>
-            <Layout />
+            {/* Inside the router and only when signed in: the tour navigates between pages. */}
+            <OnboardingProvider>
+              <Layout />
+            </OnboardingProvider>
           </ProtectedRoute>
         }
       >

@@ -2,17 +2,18 @@ import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { Icon, type IconName } from "./Icon";
 
-const NAV: { to: string; label: string; icon: IconName; matches: (path: string) => boolean }[] = [
-  { to: "/", label: "Today", icon: "today", matches: (p) => p === "/" },
+const NAV: { to: string; label: string; icon: IconName; tour: string; matches: (path: string) => boolean }[] = [
+  { to: "/", label: "Today", icon: "today", tour: "nav-today", matches: (p) => p === "/" },
   {
     to: "/connections",
+    tour: "nav-people",
     label: "People",
     icon: "people",
     // A person's page and the walkthrough live under People too.
     matches: (p) => p.startsWith("/connections") && !p.startsWith("/connections/import"),
   },
-  { to: "/connections/import", label: "Import", icon: "upload", matches: (p) => p.startsWith("/connections/import") },
-  { to: "/settings", label: "Settings", icon: "settings", matches: (p) => p.startsWith("/settings") },
+  { to: "/connections/import", label: "Import", icon: "upload", tour: "nav-import", matches: (p) => p.startsWith("/connections/import") },
+  { to: "/settings", label: "Settings", icon: "settings", tour: "nav-settings", matches: (p) => p.startsWith("/settings") },
 ];
 
 export function Wordmark({ className = "" }: { className?: string }) {
@@ -47,7 +48,7 @@ export function Layout() {
           <Wordmark />
         </Link>
 
-        <Link to="/connections/new" className="btn btn-primary mt-8 w-full">
+        <Link to="/connections/new" className="btn btn-primary mt-8 w-full" data-tour="nav-add">
           <Icon name="plus" />
           Add person
         </Link>
@@ -57,6 +58,7 @@ export function Layout() {
             <Link
               key={item.to}
               to={item.to}
+              data-tour={item.tour}
               aria-current={item.matches(pathname) ? "page" : undefined}
               className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
                 item.matches(pathname)
@@ -88,7 +90,7 @@ export function Layout() {
           <Wordmark />
         </Link>
         <div className="flex items-center gap-1">
-          <Link to="/connections/new" className="btn btn-primary btn-sm" aria-label="Add person">
+          <Link to="/connections/new" className="btn btn-primary btn-sm" aria-label="Add person" data-tour="nav-add-mobile">
             <Icon name="plus" />
             Add
           </Link>
@@ -114,6 +116,7 @@ export function Layout() {
           <Link
             key={item.to}
             to={item.to}
+            data-tour={`${item.tour}-mobile`}
             aria-current={item.matches(pathname) ? "page" : undefined}
             className={`flex min-h-14 flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors ${
               item.matches(pathname) ? "text-accent" : "text-ink-3 hover:text-ink"
