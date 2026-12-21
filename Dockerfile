@@ -24,12 +24,16 @@ RUN chmod +x ./entrypoint.sh
 
 EXPOSE 8000
 
-# The api sits behind proxies (Traefik/ALB, then nginx), so the TCP peer is
-# never the real user. Uvicorn reads X-Forwarded-For, but only trusts hops
-# from private networks: it walks the header right to left and stops at the
-# first public address, so a client can't fake its IP by sending the header.
-# The per-IP login rate limit depends on this.
-ENV FORWARDED_ALLOW_IPS="127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+# The api sits behind proxies (cloudflared, then the nginx frontend), so the
+# TCP peer is never the real user. Uvicorn reads X-Forwarded-For, but only
+# trusts hops from the addresses below: it walks the header right to left
+# and stops at the first untrusted address, so a client can't fake its IP by
+# sending the header. The per-IP rate limits depend on this.
+# Only the k3s pod network (10.42.0.0/16, the k3s default) is trusted, not
+# every private range: a client on some other private network that reached
+# the api directly could otherwise pick its own IP. Override per deployment
+# (docker-compose sets its bridge network).
+ENV FORWARDED_ALLOW_IPS="127.0.0.1,10.42.0.0/16"
 
 ENTRYPOINT ["./entrypoint.sh"]
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

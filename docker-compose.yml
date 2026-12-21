@@ -65,8 +65,11 @@ services:
       context: .
       target: production
     ports:
-      - "8000:8000"
+      # Localhost only: other machines must come through the nginx frontend.
+      - "127.0.0.1:8000:8000"
     environment:
+      # The nginx frontend reaches the api over the compose bridge network.
+      FORWARDED_ALLOW_IPS: "127.0.0.1,172.16.0.0/12"
       DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/linktrace
       SECRET_KEY: local-dev-secret-change-in-production
       FOLLOWUP_MONTHS: 6
