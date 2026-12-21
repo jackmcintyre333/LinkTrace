@@ -234,7 +234,9 @@ def test_logout_revokes_existing_tokens(client):
     # Security audit 2026-12-21 (X-e3cc35c9f3): logout used to clear only the
     # browser copy, leaving the token valid for its full lifetime.
     client.post("/auth/register", json={"email": "bye@example.com", "password": "securepass123"})
-    token = client.post("/auth/login", json={"email": "bye@example.com", "password": "securepass123"}).json()["access_token"]
+    token = client.post("/auth/login", json={"email": "bye@example.com", "password": "securepass123"}).json()[
+        "access_token"
+    ]
     headers = {"Authorization": f"Bearer {token}"}
     assert client.get("/auth/me", headers=headers).status_code == 200
 
@@ -242,7 +244,9 @@ def test_logout_revokes_existing_tokens(client):
     assert client.get("/auth/me", headers=headers).status_code == 401
     assert client.get("/connections", headers=headers).status_code == 401
 
-    fresh = client.post("/auth/login", json={"email": "bye@example.com", "password": "securepass123"}).json()["access_token"]
+    fresh = client.post("/auth/login", json={"email": "bye@example.com", "password": "securepass123"}).json()[
+        "access_token"
+    ]
     assert client.get("/auth/me", headers={"Authorization": f"Bearer {fresh}"}).status_code == 200
 
 
@@ -254,7 +258,9 @@ def test_token_without_version_still_works(client):
     from app.config import settings
 
     client.post("/auth/register", json={"email": "old@example.com", "password": "securepass123"})
-    me = client.post("/auth/login", json={"email": "old@example.com", "password": "securepass123"}).json()["access_token"]
+    me = client.post("/auth/login", json={"email": "old@example.com", "password": "securepass123"}).json()[
+        "access_token"
+    ]
     sub = jwt.get_unverified_claims(me)["sub"]
     legacy = jwt.encode({"sub": sub, "exp": 4_102_444_800}, settings.secret_key, algorithm=ALGORITHM)
     assert client.get("/auth/me", headers={"Authorization": f"Bearer {legacy}"}).status_code == 200

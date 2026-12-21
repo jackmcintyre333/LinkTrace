@@ -198,7 +198,12 @@ def test_register_limited_per_ip(redis_client, monkeypatch):
 
     monkeypatch.setattr(rate_limit, "REGISTER_PER_IP", rate_limit.Limit("register-ip", 2, 3600))
     for i in range(2):
-        assert redis_client.post("/auth/register", json={"email": f"u{i}@example.com", "password": "securepass123"}).status_code == 201
+        assert (
+            redis_client.post(
+                "/auth/register", json={"email": f"u{i}@example.com", "password": "securepass123"}
+            ).status_code
+            == 201
+        )
     blocked = redis_client.post("/auth/register", json={"email": "u9@example.com", "password": "securepass123"})
     assert blocked.status_code == 429
 

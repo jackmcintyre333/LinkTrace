@@ -118,9 +118,7 @@ def _read_xlsx(content: bytes) -> list[list[str]]:
         sheet.reset_dimensions()
         rows = (
             [_xlsx_cell_text(v) for v in row]
-            for row in sheet.iter_rows(
-                max_row=MAX_SCANNED_ROWS + 1, max_col=MAX_IMPORT_COLUMNS + 1, values_only=True
-            )
+            for row in sheet.iter_rows(max_row=MAX_SCANNED_ROWS + 1, max_col=MAX_IMPORT_COLUMNS + 1, values_only=True)
         )
         return _bounded_rows(rows)
     finally:
@@ -141,7 +139,9 @@ def _bounded_rows(rows: Iterable[list[str]]) -> list[list[str]]:
         if cells:
             kept += 1
             if kept > MAX_READ_ROWS:
-                raise ImportFileError(f"The sheet has more than {MAX_IMPORT_ROWS:,} rows; that is the limit per import.")
+                raise ImportFileError(
+                    f"The sheet has more than {MAX_IMPORT_ROWS:,} rows; that is the limit per import."
+                )
         # Blank rows stay (as one shared empty list) so sheet row numbers line up.
         out.append(cells if cells else _EMPTY_ROW)
     return out
