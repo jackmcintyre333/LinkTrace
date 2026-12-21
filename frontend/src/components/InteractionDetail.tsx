@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api/client";
-import { formatDate, formatDateTime } from "../lib/utils";
+import { formatDate } from "../lib/utils";
 import type { Interaction } from "../types";
 import { Icon } from "./Icon";
 import { InteractionForm } from "./InteractionForm";
@@ -49,7 +49,7 @@ export function InteractionDetail({ interaction: i, onSaved, onDeleted }: Intera
               {i.outreach_method && <span className="font-sans text-base font-normal text-ink-3"> via {i.outreach_method}</span>}
             </h2>
             <p className="mt-0.5 text-sm text-ink-3">
-              <time dateTime={i.interaction_date}>{formatDateTime(i.interaction_date)}</time>
+              <time dateTime={i.interaction_date}>{formatDate(i.interaction_date)}</time>
             </p>
           </div>
           {!system && (

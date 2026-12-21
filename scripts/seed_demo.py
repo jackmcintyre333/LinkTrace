@@ -221,6 +221,9 @@ def main() -> None:
             )
             if moved:
                 current[idx] = status_to
+                # Same as the app: the conversation that connects someone dates the connection.
+                if status_to == "connected" and conn.connected_on is None:
+                    conn.connected_on = when.date()
             if conn.last_contacted_at is None or when > conn.last_contacted_at:
                 conn.last_contacted_at = when
 

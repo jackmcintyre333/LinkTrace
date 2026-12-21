@@ -157,7 +157,7 @@ describe("MissingInfoForm checklist", () => {
     expect(save).toBeDisabled();
     expect(save).toHaveAccessibleDescription("Fill in at least one item to save.");
 
-    await userEvent.type(screen.getByLabelText("Notes"), "Met at a meetup");
+    await userEvent.type(screen.getByLabelText(/^Notes/), "Met at a meetup");
     expect(save).toBeEnabled();
     expect(save).toHaveAccessibleDescription("Saves Notes. Status and Company can wait.");
 
