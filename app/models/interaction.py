@@ -23,14 +23,15 @@ _STATUS_VALUES = ", ".join(f"'{s.value}'" for s in ConnectionStatus)
 
 
 class Interaction(Base):
-    """One append-only entry in the audit trail for a connection.
+    """One entry in the history of a connection.
 
     Every touch — the outreach, the reply, the coffee chat — is its own row,
     and so is every status change. A single row can carry all four facts about
     an event: what happened (type, method, message), when (interaction_date),
     how it moved the relationship (status_from -> status_to), and the follow-up
-    it scheduled (followup_reminder_date). On Postgres a trigger rejects UPDATE,
-    so the history cannot be rewritten after the fact.
+    it scheduled (followup_reminder_date). Logged interactions can be edited
+    and deleted; status_change rows (system entries) cannot, and deleting an
+    interaction that carried a status change leaves a system entry in its place.
     """
 
     __tablename__ = "interactions"

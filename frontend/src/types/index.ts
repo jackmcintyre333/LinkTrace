@@ -64,11 +64,29 @@ export interface ConnectionCreate {
   connected_on?: string | null;
   linkedin_not_applicable?: boolean;
   company_not_applicable?: boolean;
-  /** null = no reminder; left out, the server picks the default. */
+  /**
+   * null = no reminder; left out, the server picks the default. Only allowed
+   * when the (resulting) status is "connected" (else 422). A past date is
+   * stored as now ("due now").
+   */
   next_followup_at?: string | null;
+  /**
+   * Log an interaction as the person becomes connected. Only allowed when the
+   * (resulting) status is "connected" (else 422). Sets connected_on to its
+   * date and counts the default follow-up from it.
+   */
+  first_interaction?: FirstInteraction | null;
 }
 
 export type ConnectionUpdate = ConnectionCreate;
+
+export interface FirstInteraction {
+  interaction_type: LoggableInteractionType;
+  outreach_method?: string | null;
+  message?: string | null;
+  /** ISO datetime; any past date, not in the future. Defaults to now. */
+  interaction_date?: string | null;
+}
 
 export interface Interaction {
   id: string;
@@ -93,6 +111,17 @@ export interface InteractionCreate {
   followup_reminder_date?: string | null;
   set_connection_followup?: boolean;
   clear_followup?: boolean;
+}
+
+/**
+ * PATCH /connections/{id}/interactions/{iid}. Fields left out are unchanged;
+ * interaction_type and interaction_date can't be null. Never changes a follow-up.
+ */
+export interface InteractionUpdate {
+  interaction_type?: LoggableInteractionType;
+  outreach_method?: string | null;
+  message?: string | null;
+  interaction_date?: string;
 }
 
 export interface ReminderItem {
@@ -168,6 +197,17 @@ export interface ImportRow {
   notes_summary: string | null;
   /** YYYY-MM-DD; null means "use the import's default date". */
   connected_at: string | null;
+  /** Overrides the batch interaction type for this row (connected rows only). */
+  interaction_type?: LoggableInteractionType | null;
+}
+
+export type ImportFollowupMonths = 1 | 3 | 6 | 12;
+
+export interface ImportCommitOptions {
+  /** How the connected rows were connected with. Default "linkedin". */
+  interaction_type?: LoggableInteractionType;
+  /** Follow-up N months after each connected date; null = no reminder. Default 6. */
+  followup_months?: ImportFollowupMonths | null;
 }
 
 export interface ImportPreviewRow extends ImportRow {

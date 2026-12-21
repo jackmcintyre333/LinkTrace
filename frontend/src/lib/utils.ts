@@ -31,7 +31,7 @@ export function formatDateTime(iso: string | null): string {
 export const MISSING_FIELD_LABELS: Record<MissingField, string> = {
   status: "Status",
   connected_on: "When you connected",
-  notes_summary: "Notes",
+  notes_summary: "General personal details",
   linkedin_url: "LinkedIn",
   company: "Company",
 };

@@ -6,9 +6,20 @@ from sqlalchemy.orm import Session
 
 from app.models.connection import Connection
 from app.models.enums import ConnectionStatus
-from app.schemas.connection import ConnectionCreate, ConnectionUpdate
-from app.services.interaction import record_status_change
-from app.services.reminder import default_followup_date
+from app.schemas.connection import (
+    FIRST_INTERACTION_NEEDS_CONNECTED,
+    FOLLOWUP_NEEDS_CONNECTED,
+    ConnectionCreate,
+    ConnectionUpdate,
+)
+from app.schemas.followup import due_now_if_past
+from app.services.interaction import (
+    RuleViolation,
+    add_connecting_interaction,
+    connected_marker_date,
+    record_status_change,
+)
+from app.services.reminder import day_time, default_followup_date
 
 
 def _normalize_url(url: str | None) -> str | None:
@@ -47,15 +58,16 @@ def create_connection(
     user_id: UUID,
     payload: ConnectionCreate,
     added_at: datetime | None = None,
-    last_contacted_at: datetime | None = None,
-    fill_connected_on: bool = True,
 ) -> Connection:
     """Create a connection and its first history row.
 
     ``added_at`` backdates that history row and the follow-up it schedules
     (used by spreadsheet import); it defaults to now. A connected person with
-    no ``connected_on`` gets today's date, unless ``fill_connected_on`` is off
-    (import only trusts real dates from the sheet).
+    no ``connected_on`` gets today's date.
+
+    With ``first_interaction`` (connected only), that interaction is the first
+    history row, carrying the move to connected (``status_from`` NULL), and
+    no separate "added" status_change row is written.
     """
     connection = Connection(
         user_id=user_id,
@@ -69,21 +81,38 @@ def create_connection(
         status=payload.status.value,
         source=payload.source,
         notes_summary=payload.notes_summary,
-        last_contacted_at=last_contacted_at,
         connected_on=payload.connected_on,
         linkedin_not_applicable=payload.linkedin_not_applicable,
         company_not_applicable=payload.company_not_applicable,
     )
+    first = payload.first_interaction
+    if first is not None:
+        added_at = first.interaction_date or datetime.now(UTC)
+    elif added_at is None and payload.status == ConnectionStatus.CONNECTED and payload.connected_on:
+        # Connected with no interaction: history and follow-up count from the
+        # connected date the user gave.
+        added_at = day_time(payload.connected_on)
     if "next_followup_at" in payload.model_fields_set:
         connection.next_followup_at = payload.next_followup_at  # None = no reminder
     elif payload.status == ConnectionStatus.CONNECTED:
-        connection.next_followup_at = default_followup_date(added_at)
-    if payload.status == ConnectionStatus.CONNECTED and fill_connected_on and connection.connected_on is None:
+        connection.next_followup_at = due_now_if_past(default_followup_date(added_at))
+    if payload.status == ConnectionStatus.CONNECTED and connection.connected_on is None:
         connection.connected_on = (added_at or datetime.now(UTC)).date()
     db.add(connection)
     db.flush()  # assigns connection.id for the history row
-    # First history entry: when this person entered the network, and as what.
-    record_status_change(db, connection, None, connection.status, when=added_at)
+    if first is not None:
+        add_connecting_interaction(
+            db,
+            connection,
+            None,
+            first.interaction_type,
+            added_at,
+            outreach_method=first.outreach_method,
+            message=first.message,
+        )
+    else:
+        # First history entry: when this person entered the network, and as what.
+        record_status_change(db, connection, None, connection.status, when=added_at)
     db.commit()
     db.refresh(connection)
     return connection
@@ -94,39 +123,61 @@ def update_connection(
     connection: Connection,
     payload: ConnectionUpdate,
 ) -> Connection:
-    data = payload.model_dump(exclude_unset=True)
+    """Apply an edit. Raises RuleViolation (before changing anything) for a
+    follow-up or first_interaction on someone who won't be connected."""
+    data = payload.model_dump(exclude_unset=True, exclude={"first_interaction"})
+    first = payload.first_interaction
     previous_status = connection.status
 
     if "email" in data and data["email"] is not None:
         data["email"] = str(data["email"])
     if "linkedin_url" in data:
         data["linkedin_url"] = _normalize_url(data["linkedin_url"])
-    if "status" in data and data["status"] is not None:
-        data["status"] = data["status"].value
+    if "status" in data:
+        if data["status"] is None:
+            del data["status"]
+        else:
+            data["status"] = data["status"].value
     for flag in ("linkedin_not_applicable", "company_not_applicable"):
         if data.get(flag, False) is None:
             del data[flag]
 
+    new_status = data.get("status", previous_status)
+    connected = ConnectionStatus.CONNECTED.value
+    if new_status != connected:
+        if data.get("next_followup_at") is not None:
+            raise RuleViolation(FOLLOWUP_NEEDS_CONNECTED)
+        if first is not None:
+            raise RuleViolation(FIRST_INTERACTION_NEEDS_CONNECTED)
+        # Invariant: only connected people have a follow-up.
+        data["next_followup_at"] = None
+
     for key, value in data.items():
         setattr(connection, key, value)
 
-    new_status = connection.status
-    if (
-        new_status == ConnectionStatus.CONNECTED.value
-        and previous_status != ConnectionStatus.CONNECTED.value
-        and connection.next_followup_at is None
-        and "next_followup_at" not in data  # an explicit null means no reminder
-    ):
-        connection.next_followup_at = default_followup_date()
-    if (
-        new_status == ConnectionStatus.CONNECTED.value
-        and previous_status != ConnectionStatus.CONNECTED.value
-        and connection.connected_on is None
-    ):
+    becomes_connected = new_status == connected and previous_status != connected
+    if becomes_connected and connection.next_followup_at is None and "next_followup_at" not in data:
+        # An explicit null means no reminder.
+        # Count from the interaction, else the connected date, else now.
+        anchor = (first.interaction_date if first else None) or connected_marker_date(connection) or datetime.now(UTC)
+        connection.next_followup_at = due_now_if_past(default_followup_date(anchor))
+    if becomes_connected and connection.connected_on is None:
         connection.connected_on = datetime.now(UTC).date()
 
-    if new_status != previous_status:
-        record_status_change(db, connection, previous_status, new_status)
+    if first is not None:
+        # The interaction carries the status move; no separate status_change row.
+        add_connecting_interaction(
+            db,
+            connection,
+            previous_status,
+            first.interaction_type,
+            first.interaction_date,
+            outreach_method=first.outreach_method,
+            message=first.message,
+        )
+    elif new_status != previous_status:
+        when = connected_marker_date(connection) if new_status == connected else None
+        record_status_change(db, connection, previous_status, new_status, when=when)
 
     db.commit()
     db.refresh(connection)
@@ -136,20 +187,3 @@ def update_connection(
 def soft_delete_connection(db: Session, connection: Connection) -> None:
     connection.deleted_at = datetime.now(UTC)
     db.commit()
-
-
-def mark_contacted(
-    db: Session,
-    connection: Connection,
-    contacted_at: datetime | None = None,
-    schedule_followup: bool = True,
-) -> Connection:
-    when = contacted_at or datetime.now(UTC)
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=UTC)
-    connection.last_contacted_at = when
-    if schedule_followup:
-        connection.next_followup_at = default_followup_date(when)
-    db.commit()
-    db.refresh(connection)
-    return connection

@@ -61,7 +61,7 @@ def auth_headers(client):
 def set_followup(client):
     """Write a follow-up straight to the database.
 
-    The API rejects past dates, but tests still need overdue follow-ups.
+    The API stores past dates as now, but tests still need overdue follow-ups.
     """
 
     def _set(connection_id, when):

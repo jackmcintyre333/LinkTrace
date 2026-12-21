@@ -10,7 +10,7 @@ import csv
 import io
 import re
 from collections.abc import Callable
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime
 from uuid import UUID
 
 from email_validator import EmailNotValidError, validate_email
@@ -19,8 +19,9 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.enums import ConnectionStatus
+from app.models.enums import ConnectionStatus, InteractionType
 from app.schemas.connection import ConnectionCreate
+from app.schemas.interaction import FirstInteraction
 from app.schemas.spreadsheet_import import (
     MAX_IMPORT_ROWS,
     ImportCommitResponse,
@@ -33,11 +34,14 @@ from app.schemas.spreadsheet_import import (
 )
 from app.services.connection import create_connection, list_connections
 from app.services.linkedin_enrichment import normalize_linkedin_url, validate_linkedin_url
+from app.services.reminder import add_months, day_time
 
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
 HEADER_SCAN_ROWS = 10
 # Saved as "How you met"; other rows leave it for the user to fill in.
 FAMILY_SOURCE = "Family"
+# "Via" on the interaction each imported connected row gets.
+IMPORTED_OUTREACH_METHOD = "Imported"
 
 # Column widths in the connections table; longer values would fail on insert.
 _MAX_LENGTHS = {
@@ -442,6 +446,22 @@ def check_row(row: ImportRow) -> tuple[ImportRow, list[ImportIssue]]:
             )
     if not any(data[k] for k in ("first_name", "last_name", "email", "linkedin_url")):
         issues.append(ImportIssue(level="error", message="Needs a name, email, or LinkedIn URL."))
+    status = ConnectionStatus(data["status"])
+    if data["connected_at"]:
+        if status == ConnectionStatus.UNKNOWN:
+            # A connected date with no status means they're connected.
+            data["status"] = ConnectionStatus.CONNECTED
+        elif status != ConnectionStatus.CONNECTED:
+            label = status.value.replace("_", " ").capitalize()
+            issues.append(
+                ImportIssue(
+                    level="error",
+                    field="status",
+                    message=(
+                        f"Has a connected date but status says {label} — set the status to Connected or clear the date."
+                    ),
+                )
+            )
     return ImportRow(**data), issues
 
 
@@ -529,10 +549,34 @@ def remap(
     return ImportPreviewResponse(headers=headers, cells=cells, row_numbers=row_numbers, mapping=mapping, rows=rows)
 
 
-def _history_time(day: date, now: datetime) -> datetime:
-    # Noon UTC keeps the date on the same calendar day in US and European
-    # time zones; capping at now stops "today" from landing in the future.
-    return min(datetime.combine(day, time(12), tzinfo=UTC), now)
+def _payload_for(
+    row: ImportRow,
+    default_date: date,
+    interaction_type: InteractionType,
+    followup_months: int | None,
+    now: datetime,
+) -> tuple[ConnectionCreate, datetime]:
+    """Build the connection to create and the date its history starts at.
+
+    A connected row is logged as one interaction on its connected date (or the
+    default date, which then counts as the connected date too), with a
+    follow-up ``followup_months`` later; past follow-ups are due now.
+    """
+    fields = row.model_dump(exclude={"row_number", "connected_at", "interaction_type"})
+    if row.status != ConnectionStatus.CONNECTED:
+        # Not connected: the default date doesn't apply; they were added now.
+        return ConnectionCreate(**fields), now
+    when = day_time(row.connected_at or default_date, now)
+    payload = ConnectionCreate(
+        **fields,
+        next_followup_at=add_months(when, followup_months) if followup_months else None,
+        first_interaction=FirstInteraction(
+            interaction_type=row.interaction_type or interaction_type,
+            outreach_method=IMPORTED_OUTREACH_METHOD,
+            interaction_date=when,
+        ),
+    )
+    return payload, when
 
 
 def commit_import(
@@ -540,6 +584,8 @@ def commit_import(
     user_id: UUID,
     rows: list[ImportRow],
     default_date: date,
+    interaction_type: InteractionType = InteractionType.LINKEDIN,
+    followup_months: int | None = 6,
 ) -> ImportCommitResponse:
     seen = _existing_keys(db, user_id)
     now = datetime.now(UTC)
@@ -557,20 +603,8 @@ def commit_import(
             continue
 
         try:
-            payload = ConnectionCreate(
-                **row.model_dump(exclude={"row_number", "connected_at"}),
-                connected_on=row.connected_at,
-            )
-            connection = create_connection(
-                db,
-                user_id,
-                payload,
-                added_at=_history_time(row.connected_at or default_date, now),
-                # Only a real date counts as contact or as the connection date;
-                # the default date is a guess, so those are left to fill in.
-                last_contacted_at=_history_time(row.connected_at, now) if row.connected_at else None,
-                fill_connected_on=False,
-            )
+            payload, when = _payload_for(row, default_date, interaction_type, followup_months, now)
+            connection = create_connection(db, user_id, payload, added_at=when)
         except ValidationError as exc:
             message = "; ".join(e["msg"] for e in exc.errors())
             results.append(ImportRowResult(row_number=row.row_number, outcome="failed", message=message))

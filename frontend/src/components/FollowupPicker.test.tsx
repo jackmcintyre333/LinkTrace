@@ -6,9 +6,9 @@ import { DEFAULT_FOLLOWUP, type FollowupValue } from "../lib/followup";
 import { freezeTime } from "../test/fixtures";
 import { FollowupPicker } from "./FollowupPicker";
 
-function Harness() {
+function Harness({ anchor }: { anchor?: string }) {
   const [value, setValue] = useState<FollowupValue>(DEFAULT_FOLLOWUP);
-  return <FollowupPicker value={value} onChange={setValue} />;
+  return <FollowupPicker value={value} onChange={setValue} anchor={anchor} />;
 }
 
 describe("FollowupPicker", () => {
@@ -17,7 +17,7 @@ describe("FollowupPicker", () => {
   it("defaults to 6 months and says when the email goes out", () => {
     render(<Harness />);
     expect(screen.getByRole("radio", { name: "6 months" })).toBeChecked();
-    expect(screen.getByText(/We'll email you on Jul 14, 2027/)).toBeInTheDocument();
+    expect(screen.getByText(/We'll email you on Jul 15, 2027/)).toBeInTheDocument();
   });
 
   it("offers a date between tomorrow and two years out for a custom date", async () => {
@@ -35,5 +35,17 @@ describe("FollowupPicker", () => {
     render(<Harness />);
     await userEvent.click(screen.getByRole("radio", { name: "No reminder" }));
     expect(screen.getByText("No reminder will be sent.")).toBeInTheDocument();
+  });
+
+  it("counts presets from the anchor date", () => {
+    render(<Harness anchor="2026-12-15" />);
+    expect(screen.getByText(/We'll email you on Jun 15, 2027/)).toBeInTheDocument();
+  });
+
+  it("says a date that has passed will be due now", async () => {
+    render(<Harness anchor="2026-03-01" />);
+    expect(screen.getByText("That date has passed, so this follow-up will be due now.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "12 months" }));
+    expect(screen.getByText(/We'll email you on Mar 1, 2027/)).toBeInTheDocument();
   });
 });

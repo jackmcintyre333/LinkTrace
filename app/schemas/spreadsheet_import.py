@@ -5,7 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.models.enums import ConnectionStatus
+from app.models.enums import ConnectionStatus, InteractionType
+from app.schemas.interaction import LoggableType
 
 MAX_IMPORT_ROWS = 1000
 
@@ -56,6 +57,8 @@ class ImportRow(BaseModel):
     source: str | None = None
     notes_summary: str | None = None
     connected_at: date | None = None
+    # Overrides the batch interaction type for this row (connected rows only).
+    interaction_type: LoggableType | None = None
 
 
 class ImportPreviewRow(ImportRow):
@@ -84,6 +87,10 @@ class ImportPreviewResponse(ImportGrid):
 class ImportCommitRequest(BaseModel):
     rows: list[ImportRow] = Field(max_length=MAX_IMPORT_ROWS)
     default_date: date
+    # How the user connected with the connected rows; each gets one interaction.
+    interaction_type: LoggableType = InteractionType.LINKEDIN
+    # Follow-up this many months after each connected row's date; null = no reminder.
+    followup_months: Literal[1, 3, 6, 12] | None = 6
 
 
 class ImportRowResult(BaseModel):

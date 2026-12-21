@@ -14,7 +14,7 @@ from app.schemas.connection import (
     LinkedInEnrichRequest,
     LinkedInEnrichResponse,
 )
-from app.schemas.interaction import InteractionCreate, InteractionResponse
+from app.schemas.interaction import InteractionCreate, InteractionResponse, InteractionUpdate
 from app.services import connection as connection_service
 from app.services import interaction as interaction_service
 from app.services.linkedin_enrichment import enrich_from_linkedin
@@ -108,6 +108,9 @@ def update_connection(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=UNKNOWN_STATUS_DETAIL)
     try:
         updated = connection_service.update_connection(db, connection, payload)
+    except interaction_service.RuleViolation as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     except IntegrityError as exc:
         db.rollback()
         raise _conflict(exc) from exc
@@ -156,3 +159,43 @@ def list_interactions(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found")
     interactions = interaction_service.list_interactions(db, user_id, connection_id)
     return [InteractionResponse.model_validate(i) for i in interactions]
+
+
+def _get_interaction_or_404(db: DbSession, user_id: UUID, connection_id: UUID, interaction_id: UUID):
+    connection = connection_service.get_connection(db, user_id, connection_id)
+    interaction = (
+        interaction_service.get_interaction(db, user_id, connection_id, interaction_id) if connection else None
+    )
+    if interaction is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Interaction not found")
+    return connection, interaction
+
+
+@router.patch("/{connection_id}/interactions/{interaction_id}", response_model=InteractionResponse)
+def update_interaction(
+    connection_id: UUID,
+    interaction_id: UUID,
+    payload: InteractionUpdate,
+    db: DbSession,
+    user_id: CurrentUserId,
+) -> InteractionResponse:
+    connection, interaction = _get_interaction_or_404(db, user_id, connection_id, interaction_id)
+    try:
+        updated = interaction_service.update_interaction(db, connection, interaction, payload)
+    except interaction_service.RuleViolation as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    return InteractionResponse.model_validate(updated)
+
+
+@router.delete("/{connection_id}/interactions/{interaction_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_interaction(
+    connection_id: UUID,
+    interaction_id: UUID,
+    db: DbSession,
+    user_id: CurrentUserId,
+) -> None:
+    connection, interaction = _get_interaction_or_404(db, user_id, connection_id, interaction_id)
+    try:
+        interaction_service.delete_interaction(db, connection, interaction)
+    except interaction_service.RuleViolation as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc

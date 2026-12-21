@@ -55,8 +55,9 @@ function Hero() {
           Remember the people who matter, and <em className="text-accent">when</em> to say hello.
         </h1>
         <p className="mt-6 max-w-lg text-lg text-pretty text-ink-2">
-          Log who you met and what you talked about. LinkTrace keeps the timeline and tells you when
-          it's been too long, so good connections don't quietly go cold.
+          Log the people you want to connect with, whether you already know them or haven't reached
+          out yet. LinkTrace keeps track of every conversation and reminds you when it's time to
+          follow up.
         </p>
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <Link to="/register" className="btn btn-primary min-h-12 px-6 text-[15px]">

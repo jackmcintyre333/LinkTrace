@@ -166,9 +166,15 @@ def main() -> None:
     )
     due_id = r.json()["id"]
     now = datetime.now(UTC).replace(microsecond=0)
-    r = client.put(f"/connections/{due_id}", headers=headers, json={"next_followup_at": now.isoformat()})
-    check("Follow-up in the past -> 422", r.status_code == 422, r.text)
-    # The API only takes future dates, so ask what will be due by the day after.
+    week_ago = (now - timedelta(days=7)).isoformat()
+    r = client.put(f"/connections/{due_id}", headers=headers, json={"next_followup_at": week_ago})
+    stored = r.json().get("next_followup_at") if r.status_code == 200 else None
+    # SQLite returns naive timestamps; Postgres includes the offset.
+    stored_at = datetime.fromisoformat(stored.replace("Z", "+00:00")) if stored else None
+    if stored_at and stored_at.tzinfo is None:
+        stored_at = stored_at.replace(tzinfo=UTC)
+    check("Follow-up in the past is stored as due now", stored_at is not None and stored_at >= now, r.text)
+    # Ask what will be due by the day after a future follow-up.
     tomorrow = (now + timedelta(days=1)).isoformat()
     r = client.put(f"/connections/{due_id}", headers=headers, json={"next_followup_at": tomorrow})
     check("Reschedule follow-up to tomorrow", r.status_code == 200, r.text)

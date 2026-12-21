@@ -1,11 +1,10 @@
 import io
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
 from openpyxl import Workbook
 
-from app.config import settings
 from app.models.enums import ConnectionStatus
 from app.services.spreadsheet_import import (
     field_for_header,
@@ -146,6 +145,10 @@ def test_preview_guesses_mapping_and_cleans_rows(client, auth_headers):
     assert grace["linkedin_url"] == "https://www.linkedin.com/in/grace-hopper"
     assert grace["status"] == "pending"
     assert grace["connected_at"] == "2026-06-18"
+    # A connected date contradicts "pending": the user has to pick one.
+    status_issues = [i for i in grace["issues"] if i["field"] == "status"]
+    assert [i["level"] for i in status_issues] == ["error"]
+    assert "status says Pending" in status_issues[0]["message"]
 
     alan = rows[6]
     assert (alan["first_name"], alan["last_name"]) == ("Alan", "Turing")
@@ -170,10 +173,15 @@ def test_preview_flags_existing_connections(client, auth_headers):
     client.post(
         "/connections",
         headers=auth_headers,
-        json={"first_name": "Grace", "linkedin_url": "https://www.linkedin.com/in/Grace-Hopper/"},
+        json={"first_name": "Alan", "linkedin_url": "https://www.linkedin.com/in/ACoAAExampleInternalId/"},
     )
     rows = {r["row_number"]: r for r in _preview(client, auth_headers).json()["rows"]}
-    assert rows[5]["duplicate_of"] == "Already in your connections as Grace."
+    assert rows[6]["duplicate_of"] == "Already in your connections as Alan."
+
+
+def _due(expected: datetime) -> datetime:
+    """Follow-ups that have already passed are stored as due now."""
+    return max(expected, datetime.now(UTC))
 
 
 def test_commit_creates_rows_with_dates(client, auth_headers):
@@ -187,35 +195,44 @@ def test_commit_creates_rows_with_dates(client, auth_headers):
     )
     assert response.status_code == 200
     result = response.json()
-    assert result["created"] == len(rows) == 5
+    # Ada, Uncle Bob, Alan, Pat's Dad (Grace has a date/status conflict).
+    assert result["created"] == len(rows) == 4
     assert result["duplicates"] == result["failed"] == 0
 
     connections = {c["first_name"]: c for c in client.get("/connections", headers=auth_headers).json()}
-    followup = timedelta(days=settings.followup_days)
 
-    # A real date from the sheet counts as contact and starts the follow-up.
+    # A connected row is logged as one interaction on its connected date,
+    # with the default 6-month follow-up counted from that date.
     ada = connections["Ada"]
     sheet_date = datetime(2026, 6, 17, 12, tzinfo=UTC)
     assert ada["connected_on"] == "2026-06-17"
     assert "connected_on" not in ada["missing_fields"]
     assert _when(ada["last_contacted_at"]) == sheet_date
-    assert _when(ada["next_followup_at"]) == sheet_date + followup
+    assert abs((_when(ada["next_followup_at"]) - _due(datetime(2026, 12, 17, 12, tzinfo=UTC))).total_seconds()) < 60
     history = client.get(f"/connections/{ada['id']}/interactions", headers=auth_headers).json()
-    assert [(h["interaction_type"], _when(h["interaction_date"])) for h in history] == [("status_change", sheet_date)]
+    assert [
+        (h["interaction_type"], h["outreach_method"], h["message"], h["status_from"], h["status_to"]) for h in history
+    ] == [("linkedin", "Imported", None, None, "connected")]
+    assert _when(history[0]["interaction_date"]) == sheet_date
 
-    # The default date dates the history and follow-up but isn't contact.
+    # Without a date, the default date is the connected date and the interaction date.
     uncle = connections["Uncle Bob"]
     default_at = datetime(2025, 9, 1, 12, tzinfo=UTC)
-    assert uncle["last_contacted_at"] is None
-    assert uncle["connected_on"] is None  # the default date is a guess
-    assert "connected_on" in uncle["missing_fields"]
+    assert uncle["connected_on"] == "2025-09-01"
+    assert "connected_on" not in uncle["missing_fields"]
+    assert _when(uncle["last_contacted_at"]) == default_at
     assert uncle["source"] == "Family"
-    assert _when(uncle["next_followup_at"]) == default_at + followup
+    assert abs((_when(uncle["next_followup_at"]) - datetime.now(UTC)).total_seconds()) < 60  # past -> now
     history = client.get(f"/connections/{uncle['id']}/interactions", headers=auth_headers).json()
+    assert [h["interaction_type"] for h in history] == ["linkedin"]
     assert _when(history[0]["interaction_date"]) == default_at
 
-    assert connections["Grace"]["phone_number"] == "555-123-4567"
-    assert connections["Grace"]["next_followup_at"] is None  # pending, not connected
+    # Not connected: no interaction, no follow-up.
+    alan = connections["Alan"]
+    assert alan["status"] == "not_connected"
+    assert alan["next_followup_at"] is None and alan["last_contacted_at"] is None
+    history = client.get(f"/connections/{alan['id']}/interactions", headers=auth_headers).json()
+    assert [h["interaction_type"] for h in history] == ["status_change"]
 
 
 def test_commit_rechecks_rows(client, auth_headers):

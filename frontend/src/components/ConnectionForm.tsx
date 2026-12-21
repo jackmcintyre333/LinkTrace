@@ -1,8 +1,13 @@
 import { useState, type FormEvent } from "react";
-import { DEFAULT_FOLLOWUP, followupIso, type FollowupValue } from "../lib/followup";
-import { formatDate, todayIso } from "../lib/utils";
+import { DEFAULT_FOLLOWUP } from "../lib/followup";
+import { todayIso } from "../lib/utils";
 import type { ConnectionCreate, ConnectionStatus } from "../types";
-import { FollowupPicker } from "./FollowupPicker";
+import {
+  FirstInteractionFields,
+  firstInteractionChanges,
+  initialFirstInteraction,
+  type FirstInteractionValue,
+} from "./FirstInteractionFields";
 import { Icon } from "./Icon";
 import { StatusDot } from "./StatusBadge";
 import { Alert, Choice } from "./ui";
@@ -37,14 +42,17 @@ export function ConnectionForm({
   const [linkedinInput, setLinkedinInput] = useState("");
   const [enriching, setEnriching] = useState(false);
   const [enrichMessage, setEnrichMessage] = useState<string | null>(null);
-  const [followup, setFollowup] = useState<FollowupValue>(DEFAULT_FOLLOWUP);
+  const [first, setFirst] = useState<FirstInteractionValue>(() =>
+    // Add person / Edit: prompt to log the first interaction by default.
+    initialFirstInteraction(DEFAULT_FOLLOWUP, "log"),
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Ask when to follow up whenever someone becomes connected here. An existing
-  // follow-up is kept; it can be changed from the follow-up card.
-  const existingFollowup = initial.next_followup_at;
-  const askFollowup = form.status === "connected" && initial.status !== "connected" && !existingFollowup;
+  // Becoming connected here asks about the first interaction and the follow-up.
+  // (Only connected people have a follow-up, so there's none to keep.)
+  const becomingConnected = form.status === "connected" && initial.status !== "connected";
+  const logging = becomingConnected && first.mode === "log";
 
   const update = (field: keyof ConnectionCreate, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value || null }));
@@ -79,13 +87,15 @@ export function ConnectionForm({
     // Never echo the stored follow-up back: an overdue date would be rejected.
     const data: ConnectionCreate = { ...form };
     delete data.next_followup_at;
-    if (askFollowup) {
-      const when = followupIso(followup);
-      if (when === undefined) {
-        setError("Pick a follow-up date.");
+    if (becomingConnected) {
+      const changes = firstInteractionChanges(first, form.connected_on);
+      if (typeof changes === "string") {
+        setError(changes);
         return;
       }
-      data.next_followup_at = when;
+      Object.assign(data, changes);
+      // A logged interaction's date is when they connected.
+      if (logging) data.connected_on = first.draft.day;
     }
     setSaving(true);
     setError(null);
@@ -105,6 +115,16 @@ export function ConnectionForm({
       // Most people add someone the day they connect; editable below.
       connected_on: status === "connected" && !prev.connected_on ? todayIso() : prev.connected_on,
     }));
+
+  const connectedOnField = (
+    <Field
+      label="When you connected"
+      type="date"
+      max={todayIso()}
+      value={form.connected_on ?? ""}
+      onChange={(v) => update("connected_on", v)}
+    />
+  );
 
   return (
     <form onSubmit={handleSubmit} className="space-y-8">
@@ -185,38 +205,27 @@ export function ConnectionForm({
             }))}
             hint={
               // Only imported connections can be unknown, and can't go back to it.
-              form.status === "unknown"
-                ? "Your import didn't say. Pick one."
-                : form.status === "connected" && existingFollowup && initial.status !== "connected"
-                  ? `Your follow-up stays on ${formatDate(existingFollowup)}.`
-                  : undefined
+              form.status === "unknown" ? "Your import didn't say. Pick one." : undefined
             }
           />
         </div>
-        {form.status === "connected" && (
-          <Field
-            label="When you connected"
-            type="date"
-            max={todayIso()}
-            value={form.connected_on ?? ""}
-            onChange={(v) => update("connected_on", v)}
-          />
-        )}
-        {askFollowup && (
-          <div className="sm:col-span-2">
-            <FollowupPicker value={followup} onChange={setFollowup} />
+        {becomingConnected ? (
+          <div className="rounded-2xl bg-sunken p-5 sm:col-span-2">
+            <FirstInteractionFields value={first} onChange={setFirst} noInteraction={connectedOnField} connectedDay={form.connected_on} />
           </div>
+        ) : (
+          form.status === "connected" && connectedOnField
         )}
         <Field
           label="How you met"
           placeholder="Conference, intro from Sam, …"
           value={form.source ?? ""}
           onChange={(v) => update("source", v)}
-          className={form.status === "connected" ? "" : "sm:col-span-2"}
+          className={form.status === "connected" && !becomingConnected ? "" : "sm:col-span-2"}
         />
         <div className="sm:col-span-2">
           <label htmlFor="notes" className="label">
-            Notes
+            General personal details
           </label>
           <textarea
             id="notes"

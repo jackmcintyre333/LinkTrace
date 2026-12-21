@@ -2,22 +2,63 @@ from datetime import datetime
 from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 
 from app.models.enums import InteractionDirection, InteractionType
-from app.schemas.followup import check_followup
+from app.schemas.followup import check_followup, check_interaction_date
+
+InteractionDate = Annotated[datetime | None, AfterValidator(check_interaction_date)]
+
+SYSTEM_TYPE_MESSAGE = (
+    "status_change entries are recorded automatically; "
+    "change the connection's status with PUT /connections/{id} instead"
+)
+
+
+def _reject_system_type(value: InteractionType | None) -> InteractionType | None:
+    if value == InteractionType.STATUS_CHANGE:
+        raise ValueError(SYSTEM_TYPE_MESSAGE)
+    return value
+
+
+LoggableType = Annotated[InteractionType, AfterValidator(_reject_system_type)]
+
+
+class FirstInteraction(BaseModel):
+    """The interaction logged as someone becomes connected (connection create/update)."""
+
+    interaction_type: LoggableType
+    outreach_method: str | None = None
+    message: str | None = None
+    interaction_date: InteractionDate = None
+
+
+class InteractionUpdate(BaseModel):
+    """Edit a logged interaction. Fields left out are unchanged."""
+
+    interaction_type: LoggableType | None = None
+    outreach_method: str | None = None
+    message: str | None = None
+    interaction_date: InteractionDate = None
+
+    @model_validator(mode="after")
+    def check_required_not_null(self) -> Self:
+        for name in ("interaction_type", "interaction_date"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} can't be null")
+        return self
 
 
 class InteractionCreate(BaseModel):
-    interaction_type: InteractionType
+    interaction_type: LoggableType
     direction: InteractionDirection | None = None
     outreach_method: str | None = None
     message: str | None = None
-    interaction_date: datetime | None = None
+    interaction_date: InteractionDate = None
     followup_reminder_date: Annotated[datetime | None, AfterValidator(check_followup)] = None
     set_connection_followup: bool = Field(
         default=True,
-        description="When true, updates last_contacted_at and may schedule follow-up on the connection.",
+        description="When true, may connect the person and schedule a follow-up on the connection.",
     )
     clear_followup: bool = Field(
         default=False,
@@ -31,16 +72,6 @@ class InteractionCreate(BaseModel):
         if self.clear_followup and not self.set_connection_followup:
             raise ValueError("clear_followup requires set_connection_followup")
         return self
-
-    @field_validator("interaction_type")
-    @classmethod
-    def reject_system_types(cls, value: InteractionType) -> InteractionType:
-        if value == InteractionType.STATUS_CHANGE:
-            raise ValueError(
-                "status_change entries are recorded automatically; "
-                "change the connection's status with PUT /connections/{id} instead"
-            )
-        return value
 
 
 class InteractionResponse(BaseModel):

@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 
 def _create(client, auth_headers, **fields):
@@ -128,11 +128,10 @@ def test_imported_unknown_status_is_missing_until_chosen(client, auth_headers):
     ]
 
 
-def test_import_only_trusts_real_dates(client, auth_headers):
+def test_import_default_date_counts_as_connected_date(client, auth_headers):
     dated = _import_one(client, auth_headers, first_name="Ada", status="connected", connected_at="2026-06-17")
     assert dated["connected_on"] == "2026-06-17"
 
     undated = _import_one(client, auth_headers, first_name="Grace", status="connected")
-    assert undated["connected_on"] is None
-    assert date.fromisoformat(undated["next_followup_at"][:10]) > date(2025, 9, 1)
-    assert "connected_on" in undated["missing_fields"]
+    assert undated["connected_on"] == "2025-09-01"
+    assert "connected_on" not in undated["missing_fields"]

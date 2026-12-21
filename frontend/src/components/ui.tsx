@@ -149,7 +149,7 @@ export function Choice<T extends string>({
 }: {
   compact?: boolean;
   name: string;
-  legend: string;
+  legend: ReactNode;
   value: T | "";
   options: { value: T; label: ReactNode }[];
   onChange: (value: T) => void;

@@ -2,16 +2,35 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { Icon } from "../components/Icon";
-import { Alert, PageHeader } from "../components/ui";
+import { INTERACTION_TYPES } from "../components/InteractionForm";
+import { Alert, Choice, PageHeader } from "../components/ui";
 import { plural, todayIso } from "../lib/utils";
 import type {
   ConnectionStatus,
   ImportField,
+  ImportFollowupMonths,
+  ImportIssue,
   ImportPreview,
   ImportPreviewRow,
   ImportResult,
   ImportRow,
+  LoggableInteractionType,
 } from "../types";
+
+const TYPE_LABELS = Object.fromEntries(INTERACTION_TYPES.map((t) => [t.value, t.label])) as Record<
+  LoggableInteractionType,
+  string
+>;
+
+type FollowupMonthsChoice = `${ImportFollowupMonths}` | "none";
+
+const FOLLOWUP_MONTH_OPTIONS: { value: FollowupMonthsChoice; label: string }[] = [
+  { value: "1", label: "1 month" },
+  { value: "3", label: "3 months" },
+  { value: "6", label: "6 months" },
+  { value: "12", label: "12 months" },
+  { value: "none", label: "No reminder" },
+];
 
 const FIELD_LABELS: Record<ImportField, string> = {
   name: "Full name",
@@ -24,8 +43,8 @@ const FIELD_LABELS: Record<ImportField, string> = {
   job_title: "Job title",
   status: "Connection status",
   connected_at: "Date connected",
-  notes: "Notes",
-  extra: "Notes, labelled with the column name",
+  notes: "General personal details",
+  extra: "General personal details, labelled with the column name",
   ignore: "Don't import",
 };
 
@@ -42,7 +61,7 @@ function fieldHelp(field: ImportField, header: string): string {
     case "status":
       return "Read as Connected, Pending (e.g. \"Reached out to\") or Not connected. \"Family\" counts as Connected.";
     case "connected_at":
-      return "Counts as your last contact and starts the follow-up timer. Blank dates use the default date below.";
+      return "The day you connected. Each connected person gets an interaction on this date, and the reminder counts from it. Blank dates use the default date below.";
     case "notes":
       return "Added to the connection's notes as written.";
     case "extra":
@@ -54,7 +73,7 @@ function fieldHelp(field: ImportField, header: string): string {
   }
 }
 
-type TextField = Exclude<keyof ImportRow, "row_number" | "status" | "connected_at" | "source">;
+type TextField = Exclude<keyof ImportRow, "row_number" | "status" | "connected_at" | "source" | "interaction_type">;
 
 const TEXT_COLUMNS: { key: TextField; label: string }[] = [
   { key: "first_name", label: "First name" },
@@ -79,8 +98,7 @@ type NudgedField = "status" | "connected_at" | "notes_summary" | "linkedin_url" 
 
 function rowMissing(row: ImportRow): Set<NudgedField> {
   const missing = new Set<NudgedField>();
-  if (row.status === "unknown") missing.add("status");
-  if (row.status === "connected" && !row.connected_at) missing.add("connected_at");
+  if (row.status === "unknown" && !row.connected_at) missing.add("status");
   if (!row.notes_summary?.trim()) missing.add("notes_summary");
   if (!row.linkedin_url?.trim()) missing.add("linkedin_url");
   if (!row.company?.trim()) missing.add("company");
@@ -91,8 +109,37 @@ function cellClass(missing: boolean): string {
   return `${inputBase} ${missing ? "border-mark bg-mark-soft" : "border-line"}`;
 }
 
+/** Same rule as the API: Connected, or a connected date with no status. */
+function isConnected(row: ImportRow): boolean {
+  return row.status === "connected" || (row.status === "unknown" && !!row.connected_at);
+}
+
+function hasStatusConflict(row: ImportRow): boolean {
+  return !!row.connected_at && (row.status === "not_connected" || row.status === "pending");
+}
+
+const STATUS_LABELS: Record<ConnectionStatus, string> = {
+  connected: "Connected",
+  pending: "Pending",
+  not_connected: "Not connected",
+  unknown: "Unknown",
+};
+
+/** The preview's issues, with the date/status conflict re-checked as the row is edited. */
+function liveIssues(row: ImportPreviewRow): ImportIssue[] {
+  const issues = row.issues.filter((i) => !(i.level === "error" && i.field === "status"));
+  if (hasStatusConflict(row)) {
+    issues.push({
+      level: "error",
+      field: "status",
+      message: `Has a connected date but status says ${STATUS_LABELS[row.status]} — set the status to Connected or clear the date.`,
+    });
+  }
+  return issues;
+}
+
 function hasError(row: ImportPreviewRow): boolean {
-  return row.issues.some((i) => i.level === "error");
+  return liveIssues(row).some((i) => i.level === "error");
 }
 
 function toEditable(rows: ImportPreviewRow[]): EditableRow[] {
@@ -108,6 +155,8 @@ export function ImportConnectionsPage() {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [rows, setRows] = useState<EditableRow[]>([]);
   const [defaultDate, setDefaultDate] = useState(todayIso);
+  const [batchType, setBatchType] = useState<LoggableInteractionType>("linkedin");
+  const [followupMonths, setFollowupMonths] = useState<FollowupMonthsChoice>("6");
   const [result, setResult] = useState<ImportResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -142,12 +191,26 @@ export function ImportConnectionsPage() {
   }
 
   function updateRow(index: number, changes: Partial<EditableRow>) {
-    setRows((current) => current.map((r, i) => (i === index ? { ...r, ...changes } : r)));
+    setRows((current) =>
+      current.map((r, i) => {
+        if (i !== index) return r;
+        const next = { ...r, ...changes };
+        // Fixing the error that unticked a row ticks it again.
+        if (!("include" in changes) && hasError(r) && !hasError(next) && next.duplicate_of === null) {
+          next.include = true;
+        }
+        return next;
+      }),
+    );
   }
 
   function handleCommit() {
     const selected = rows.filter((r) => r.include).map(toImportRow);
-    void run(async () => setResult(await api.commitImport(selected, defaultDate)));
+    const options = {
+      interaction_type: batchType,
+      followup_months: followupMonths === "none" ? null : (Number(followupMonths) as ImportFollowupMonths),
+    };
+    void run(async () => setResult(await api.commitImport(selected, defaultDate, options)));
   }
 
   function reset() {
@@ -159,6 +222,7 @@ export function ImportConnectionsPage() {
 
   const selectedCount = rows.filter((r) => r.include).length;
   const incompleteCount = rows.filter((r) => r.include && rowMissing(r).size > 0).length;
+  const connectedCount = rows.filter((r) => r.include && isConnected(r)).length;
 
   const step = result ? 3 : preview ? 2 : 1;
 
@@ -250,6 +314,56 @@ export function ImportConnectionsPage() {
             </ul>
           </section>
 
+          {connectedCount > 0 && (
+            <section className="card space-y-6 p-5 sm:p-6" aria-labelledby="batch-heading">
+              <div className="space-y-1.5">
+                <h2 id="batch-heading" className="font-display text-xl font-medium">
+                  For the people you're connected with
+                </h2>
+                <p className="text-sm text-pretty text-ink-2">
+                  Each connected person ({connectedCount} selected) gets one interaction on the day you
+                  connected, so their timeline starts there. You can change the type for a single row
+                  in the table below.
+                </p>
+              </div>
+              <Choice
+                name="batch-interaction-type"
+                compact
+                legend="How did you connect with these people?"
+                value={batchType}
+                options={INTERACTION_TYPES}
+                onChange={setBatchType}
+              />
+              <Choice
+                name="batch-followup"
+                compact
+                legend="Remind me in"
+                value={followupMonths}
+                options={FOLLOWUP_MONTH_OPTIONS}
+                onChange={setFollowupMonths}
+                hint={
+                  followupMonths === "none"
+                    ? "No reminders will be sent."
+                    : "Counted from each person's connected date. If that's already passed, the follow-up is due now."
+                }
+              />
+              <div>
+                <label htmlFor="default-date" className="label">
+                  Connected date for rows without one
+                </label>
+                <input
+                  id="default-date"
+                  type="date"
+                  max={todayIso()}
+                  value={defaultDate}
+                  onChange={(e) => setDefaultDate(e.target.value || todayIso())}
+                  className="input max-w-xs"
+                />
+                <p className="hint">Used as their connected date and the date of their interaction.</p>
+              </div>
+            </section>
+          )}
+
           <section className="card overflow-hidden" aria-labelledby="rows-heading">
             <div className="flex flex-col gap-4 border-b border-line p-5 sm:p-6 lg:flex-row lg:items-end lg:justify-between">
               <div className="space-y-1.5">
@@ -269,15 +383,6 @@ export function ImportConnectionsPage() {
                   </p>
                 )}
               </div>
-              <label className="shrink-0 text-sm font-medium">
-                Date for rows without one
-                <input
-                  type="date"
-                  value={defaultDate}
-                  onChange={(e) => setDefaultDate(e.target.value || todayIso())}
-                  className="input py-2 text-sm"
-                />
-              </label>
             </div>
 
             <div className="overflow-x-auto">
@@ -303,7 +408,8 @@ export function ImportConnectionsPage() {
                     ))}
                     <th className="px-2 py-2.5 font-medium">Status</th>
                     <th className="px-2 py-2.5 font-medium whitespace-nowrap">Date connected</th>
-                    <th className="py-2.5 pr-5 pl-2 font-medium">Notes</th>
+                    <th className="px-2 py-2.5 font-medium whitespace-nowrap">Connected via</th>
+                    <th className="py-2.5 pr-5 pl-2 font-medium">General personal details</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -312,6 +418,7 @@ export function ImportConnectionsPage() {
                       key={row.row_number}
                       row={row}
                       defaultDate={defaultDate}
+                      batchType={batchType}
                       onChange={(changes) => updateRow(index, changes)}
                     />
                   ))}
@@ -420,17 +527,21 @@ function DropZone({ busy, onFile }: { busy: boolean; onFile: (file: File | undef
 function PreviewRow({
   row,
   defaultDate,
+  batchType,
   onChange,
 }: {
   row: EditableRow;
   defaultDate: string;
+  batchType: LoggableInteractionType;
   onChange: (changes: Partial<EditableRow>) => void;
 }) {
   const tint = hasError(row) ? "bg-danger-soft/60" : row.duplicate_of ? "bg-sunken/70 text-ink-3" : "";
   const missing = rowMissing(row);
+  const conflict = hasStatusConflict(row);
+  const notesId = `row-${row.row_number}-issues`;
   const notes = [
     ...(row.duplicate_of ? [{ level: "duplicate", message: `Duplicate: ${row.duplicate_of}` }] : []),
-    ...row.issues,
+    ...liveIssues(row),
   ];
 
   return (
@@ -457,9 +568,12 @@ function PreviewRow({
         ))}
         <td className="px-2 py-2.5">
           <select
+            aria-label={`Status, row ${row.row_number}`}
+            aria-invalid={conflict || undefined}
+            aria-describedby={conflict ? notesId : undefined}
             value={row.status}
             onChange={(e) => onChange({ status: e.target.value as ConnectionStatus })}
-            className={cellClass(missing.has("status"))}
+            className={conflict ? `${inputBase} border-danger` : cellClass(missing.has("status"))}
           >
             <option value="unknown">Unknown (fill in later)</option>
             <option value="not_connected">Not connected</option>
@@ -468,14 +582,37 @@ function PreviewRow({
           </select>
         </td>
         <td className="px-2 py-2.5">
-          {/* Empty means the default date, which isn't recorded as contact. */}
+          {/* Empty means the default date, used as a connected row's connected date. */}
           <input
             type="date"
+            aria-label={`Date connected, row ${row.row_number}`}
+            aria-invalid={conflict || undefined}
+            aria-describedby={conflict ? notesId : undefined}
+            max={todayIso()}
             value={row.connected_at ?? ""}
             title={row.connected_at ? undefined : `Uses default date (${defaultDate})`}
             onChange={(e) => onChange({ connected_at: e.target.value || null })}
-            className={`${cellClass(missing.has("connected_at"))} ${row.connected_at ? "" : "text-ink-3"}`}
+            className={`${conflict ? `${inputBase} border-danger` : cellClass(missing.has("connected_at"))} ${row.connected_at ? "" : "text-ink-3"}`}
           />
+        </td>
+        <td className="px-2 py-2.5">
+          {isConnected(row) ? (
+            <select
+              aria-label={`Connected via, row ${row.row_number}`}
+              value={row.interaction_type ?? ""}
+              onChange={(e) => onChange({ interaction_type: (e.target.value || null) as LoggableInteractionType | null })}
+              className={cellClass(false)}
+            >
+              <option value="">{TYPE_LABELS[batchType]} (default)</option>
+              {INTERACTION_TYPES.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="block pt-2 text-xs text-ink-3">No interaction</span>
+          )}
         </td>
         <td className="py-2.5 pr-5 pl-2">
           <textarea
@@ -489,8 +626,8 @@ function PreviewRow({
       {notes.length > 0 && (
         <tr className={tint}>
           <td />
-          <td colSpan={11} className="px-2 pb-3">
-            <ul className="space-y-0.5 text-xs">
+          <td colSpan={12} className="px-2 pb-3">
+            <ul id={notesId} className="space-y-0.5 text-xs">
               {notes.map((n, i) => (
                 <li
                   key={i}
