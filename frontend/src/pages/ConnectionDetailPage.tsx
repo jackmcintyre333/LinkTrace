@@ -7,15 +7,12 @@ import { Icon, type IconName } from "../components/Icon";
 import { InteractionDetail } from "../components/InteractionDetail";
 import { InteractionForm } from "../components/InteractionForm";
 import { MissingInfoForm } from "../components/MissingInfoForm";
+import { Modal } from "../components/Modal";
 import { StatusBadge } from "../components/StatusBadge";
 import { chronological, isSystemEntry, prefersReducedMotion, Timeline, useIsSmallScreen } from "../components/Timeline";
 import { Alert, Avatar, Loading } from "../components/ui";
 import { localDay } from "../lib/followup";
-import {
-  connectionName,
-  missingSummary,
-  roleLine,
-} from "../lib/utils";
+import { connectionName, roleLine } from "../lib/utils";
 import type { Connection, ConnectionUpdate, Interaction } from "../types";
 
 export function ConnectionDetailPage() {
@@ -24,6 +21,8 @@ export function ConnectionDetailPage() {
   const [connection, setConnection] = useState<Connection | null>(null);
   const [interactions, setInteractions] = useState<Interaction[]>([]);
   const [editing, setEditing] = useState(false);
+  // The gaps form's Connected choice asks for the first interaction itself.
+  const [gapsConnecting, setGapsConnecting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -31,7 +30,7 @@ export function ConnectionDetailPage() {
   const logRef = useRef<HTMLElement>(null);
   const small = useIsSmallScreen();
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<Interaction[] | undefined> => {
     if (!id) return;
     try {
       const [conn, ints] = await Promise.all([
@@ -41,6 +40,7 @@ export function ConnectionDetailPage() {
       setConnection(conn);
       setInteractions(ints);
       setError(null);
+      return ints;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load connection");
     } finally {
@@ -70,6 +70,14 @@ export function ConnectionDetailPage() {
       },
       { replace: true },
     );
+
+  // After a save that may have logged a first interaction: reload, and select it if one was created.
+  const reloadSelectingNew = async () => {
+    const before = new Set(interactions.map((i) => i.id));
+    const ints = await load();
+    const created = chronological(ints ?? []).filter((i) => !isSystemEntry(i) && !before.has(i.id)).pop();
+    if (created) select(created.id);
+  };
 
   const focusLogForm = () => {
     const section = logRef.current;
@@ -121,8 +129,30 @@ export function ConnectionDetailPage() {
       Log an interaction to connect with {firstName} and schedule a follow-up
     </p>
   );
-  // While editing, the edit form owns status and the first interaction: one form on screen.
-  const showFollowUp = connected || !editing;
+  // While editing (or connecting through the gaps form), that form owns status and the
+  // first interaction: one place on screen asks for it.
+  const showLogForm = !editing && !gapsConnecting;
+  const showFollowUp = connected || showLogForm;
+  const logForm = showLogForm && (
+    <section ref={logRef} id="log-interaction" className="card scroll-mt-6 p-5" aria-labelledby="log-heading">
+      <h2 id="log-heading" className="mb-5 font-display text-lg font-medium">
+        Log an interaction
+      </h2>
+      <InteractionForm
+        personFirstName={connection.first_name ?? undefined}
+        willConnect={!connected}
+        latestInteractionDay={latestInteractionDay}
+        currentFollowup={connection.next_followup_at}
+        onSubmit={async (data) => {
+          const created = await api.createInteraction(connection.id, data);
+          await load();
+          select(created.id); // show what was just logged, even if backdated
+        }}
+      />
+    </section>
+  );
+  // On phones, someone not yet connected gets the prompt and the form it points to together, up top.
+  const logFormOnTop = small && !connected;
 
   return (
     <div className="space-y-10">
@@ -162,28 +192,27 @@ export function ConnectionDetailPage() {
             </div>
           </div>
 
-          {!editing && (
-            <div className="flex shrink-0 gap-1.5">
-              <button type="button" onClick={() => setEditing(true)} className="btn btn-secondary">
-                <Icon name="edit" className="size-3.5" />
-                Edit
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleDelete()}
-                disabled={deleting}
-                className="btn btn-danger"
-                aria-label="Delete connection"
-              >
-                <Icon name="trash" className="size-3.5" />
-                <span className="sm:sr-only">{deleting ? "Deleting…" : "Delete"}</span>
-              </button>
-            </div>
-          )}
+          <div className="flex shrink-0 gap-1.5">
+            <button type="button" onClick={() => setEditing(true)} className="btn btn-secondary">
+              <Icon name="edit" className="size-3.5" />
+              Edit
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDelete()}
+              disabled={deleting}
+              className="btn btn-danger"
+              aria-label="Delete connection"
+            >
+              <Icon name="trash" className="size-3.5" />
+              <span className="sm:sr-only">{deleting ? "Deleting…" : "Delete"}</span>
+            </button>
+          </div>
         </div>
       </header>
 
       {small && showFollowUp && followUp}
+      {logFormOnTop && logForm}
 
       {error && <Alert>{error}</Alert>}
 
@@ -222,24 +251,24 @@ export function ConnectionDetailPage() {
                 A few gaps
               </h2>
               <p className="mt-1 text-sm text-pretty text-ink-2">
-                Add <span className="marked">{missingSummary(missing)}</span> so you remember who
-                this is and when to follow up. Fill in what you know; the rest can wait.
+                So you remember who this is and when to follow up. Fill in what you know; the rest
+                can wait.
               </p>
               <div className="mt-5">
                 <MissingInfoForm
                   key={connection.updated_at}
                   connection={connection}
                   submitLabel="Save"
+                  onBecomingConnectedChange={setGapsConnecting}
                   // Reload history too: choosing a status records a change.
-                  onSaved={() => void load()}
+                  onSaved={() => void reloadSelectingNew()}
                 />
               </div>
             </section>
           )}
 
-          {editing ? (
-            <section className="card p-5 sm:p-7">
-              <h2 className="mb-6 font-display text-xl font-medium">Edit details</h2>
+          {editing && (
+            <Modal title="Edit details" onClose={() => setEditing(false)}>
               <ConnectionForm
                 initial={connection}
                 submitLabel="Save changes"
@@ -249,94 +278,75 @@ export function ConnectionDetailPage() {
                   setConnection(updated);
                   setEditing(false);
                   // A status change (or first interaction) adds history.
-                  await load();
+                  await reloadSelectingNew();
                 }}
               />
-            </section>
-          ) : (
-            <>
-              {/* "A few gaps" already asks for notes when they're missing. */}
-              {!missing.includes("notes_summary") && (
-                <section aria-labelledby="notes-heading">
-                  <h2 id="notes-heading" className="eyebrow">
-                    Notes
-                  </h2>
-                  <p className="mt-1 mb-3 text-[13px] text-ink-3">Save details about the person</p>
-                  {connection.notes_summary ? (
-                    <p className="border-l-2 border-mark pl-4 text-[15px] leading-relaxed whitespace-pre-wrap text-ink">
-                      {connection.notes_summary}
-                    </p>
-                  ) : (
-                    <p className="text-sm text-ink-3">
-                      Nothing yet.{" "}
-                      <button type="button" onClick={() => setEditing(true)} className="link cursor-pointer">
-                        Add notes
-                      </button>
-                    </p>
-                  )}
-                </section>
-              )}
-
-              <section aria-labelledby="details-heading">
-                <h2 id="details-heading" className="eyebrow mb-3">
-                  Details
-                </h2>
-                <dl className="card grid divide-y divide-line sm:grid-cols-2 sm:divide-y-0">
-                  <Detail label="Email" value={connection.email} />
-                  <Detail label="Phone" value={connection.phone_number} />
-                  <Detail
-                    label="LinkedIn"
-                    missing={missing.includes("linkedin_url")}
-                    value={
-                      connection.linkedin_url ? (
-                        <a href={connection.linkedin_url} target="_blank" rel="noreferrer" className="link inline-flex items-center gap-1">
-                          View profile
-                          <Icon name="external" className="size-3" />
-                        </a>
-                      ) : connection.linkedin_not_applicable ? (
-                        <NotApplicable onUndo={() => void saveFlag({ linkedin_not_applicable: false })} />
-                      ) : null
-                    }
-                  />
-                  <Detail
-                    label="Company"
-                    missing={missing.includes("company")}
-                    value={
-                      connection.company ||
-                      (connection.company_not_applicable ? (
-                        <NotApplicable onUndo={() => void saveFlag({ company_not_applicable: false })} />
-                      ) : null)
-                    }
-                  />
-                  <Detail label="Job title" value={connection.job_title} />
-                  <Detail label="How you met" value={connection.source} />
-                </dl>
-              </section>
-            </>
+            </Modal>
           )}
+
+            {/* "A few gaps" already asks for notes when they're missing. */}
+            {!missing.includes("notes_summary") && (
+              <section aria-labelledby="notes-heading">
+                <h2 id="notes-heading" className="eyebrow">
+                  Notes
+                </h2>
+                <p className="mt-1 mb-3 text-[13px] text-ink-3">Save details about the person</p>
+                {connection.notes_summary ? (
+                  <p className="border-l-2 border-mark pl-4 text-[15px] leading-relaxed whitespace-pre-wrap text-ink">
+                    {connection.notes_summary}
+                  </p>
+                ) : (
+                  <p className="text-sm text-ink-3">
+                    Nothing yet.{" "}
+                    <button type="button" onClick={() => setEditing(true)} className="link cursor-pointer">
+                      Add notes
+                    </button>
+                  </p>
+                )}
+              </section>
+            )}
+
+            <section aria-labelledby="details-heading">
+              <h2 id="details-heading" className="eyebrow mb-3">
+                Details
+              </h2>
+              <dl className="card grid divide-y divide-line sm:grid-cols-2 sm:divide-y-0">
+                <Detail label="Email" value={connection.email} />
+                <Detail label="Phone" value={connection.phone_number} />
+                <Detail
+                  label="LinkedIn"
+                  missing={missing.includes("linkedin_url")}
+                  value={
+                    connection.linkedin_url ? (
+                      <a href={connection.linkedin_url} target="_blank" rel="noreferrer" className="link inline-flex items-center gap-1">
+                        View profile
+                        <Icon name="external" className="size-3" />
+                      </a>
+                    ) : connection.linkedin_not_applicable ? (
+                      <NotApplicable onUndo={() => void saveFlag({ linkedin_not_applicable: false })} />
+                    ) : null
+                  }
+                />
+                <Detail
+                  label="Company"
+                  missing={missing.includes("company")}
+                  value={
+                    connection.company ||
+                    (connection.company_not_applicable ? (
+                      <NotApplicable onUndo={() => void saveFlag({ company_not_applicable: false })} />
+                    ) : null)
+                  }
+                />
+                <Detail label="Job title" value={connection.job_title} />
+                <Detail label="How you met" value={connection.source} />
+              </dl>
+            </section>
         </div>
 
         <aside className="space-y-6 lg:sticky lg:top-10 lg:self-start">
           {!small && showFollowUp && followUp}
 
-          {!editing && (
-            <section ref={logRef} id="log-interaction" className="card scroll-mt-6 p-5" aria-labelledby="log-heading">
-              <h2 id="log-heading" className="mb-5 font-display text-lg font-medium">
-                Log an interaction
-              </h2>
-              <InteractionForm
-                personFirstName={connection.first_name ?? undefined}
-                willConnect={!connected}
-                latestInteractionDay={latestInteractionDay}
-                currentFollowup={connection.next_followup_at}
-                onSubmit={async (data) => {
-                  const created = await api.createInteraction(connection.id, data);
-                  await load();
-                  select(created.id); // show what was just logged, even if backdated
-                }}
-              />
-            </section>
-          )}
+          {!logFormOnTop && logForm}
         </aside>
       </div>
     </div>

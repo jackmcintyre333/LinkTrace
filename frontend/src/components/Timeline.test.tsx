@@ -170,6 +170,17 @@ describe("Timeline", () => {
       await userEvent.click(screen.getByRole("button", { name: "Show all 8" }));
       expect(items()).toHaveLength(8);
       expect(screen.queryByRole("button", { name: /Show all/ })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+      expect(items()).toHaveLength(COLLAPSED_COUNT);
+      expect(screen.getByRole("button", { name: "Show all 8" })).toBeInTheDocument();
+    });
+
+    it("Show fewer moves the selection off an entry it hides", async () => {
+      small();
+      const onSelect = vi.fn();
+      render(<Timeline interactions={many} selectedId="i1" onSelect={onSelect} onLog={() => {}} />);
+      await userEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+      expect(onSelect).toHaveBeenCalledWith("i7");
     });
 
     it("shows everything when an older entry is selected", () => {

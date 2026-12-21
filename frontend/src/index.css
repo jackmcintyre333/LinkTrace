@@ -263,3 +263,30 @@
     @apply mb-2 cursor-pointer pl-6 text-sm sm:hidden;
   }
 }
+
+/* modal: native <dialog> on a dimmed backdrop; a bottom sheet on phones */
+@layer components {
+  .modal {
+    @apply m-auto max-h-[calc(100dvh-2rem)] w-[min(40rem,calc(100vw-2rem))] max-w-none overflow-y-auto rounded-2xl border border-line bg-surface p-5 text-ink shadow-xl sm:p-7;
+    overscroll-behavior: contain;
+  }
+  .modal::backdrop {
+    background: rgb(20 20 20 / 0.45);
+  }
+  @media (max-width: 39.99rem) {
+    .modal {
+      @apply mb-0 max-h-[92dvh] w-full rounded-b-none;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .modal[open] {
+      animation: modal-in 160ms ease-out;
+    }
+  }
+  @keyframes modal-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+}

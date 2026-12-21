@@ -124,3 +124,64 @@ describe("MissingInfoForm follow-up", () => {
     });
   });
 });
+
+describe("MissingInfoForm checklist", () => {
+  const gappy = makeConnection({
+    status: "unknown",
+    notes_summary: null,
+    company: null,
+    missing_fields: ["status", "notes_summary", "company"],
+  });
+  const needed = () => screen.getByRole("list", { name: "Still needed" });
+
+  beforeEach(() => {
+    updateConnection.mockReset().mockResolvedValue(makeConnection());
+  });
+
+  it("lists what's missing and ticks items off as they're filled", async () => {
+    render(<MissingInfoForm connection={gappy} submitLabel="Save" onSaved={vi.fn()} />);
+    const items = () => Array.from(needed().querySelectorAll("li")).map((li) => li.textContent);
+    expect(items()).toEqual(["Status (missing)", "Notes (missing)", "Company (missing)"]);
+    expect(screen.getAllByText("Needed")).toHaveLength(3);
+
+    await userEvent.click(screen.getByRole("radio", { name: "Pending" }));
+    await userEvent.type(screen.getByLabelText("Company"), "Acme");
+    expect(items()).toEqual(["Status (filled in)", "Notes (missing)", "Company (filled in)"]);
+    expect(screen.getAllByText("Needed")).toHaveLength(1);
+    expect(screen.getAllByText("Filled in")).toHaveLength(2);
+  });
+
+  it("can't save until something is filled, and says what saving does", async () => {
+    render(<MissingInfoForm connection={gappy} submitLabel="Save" onSaved={vi.fn()} />);
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription("Fill in at least one item to save.");
+
+    await userEvent.type(screen.getByLabelText("Notes"), "Met at a meetup");
+    expect(save).toBeEnabled();
+    expect(save).toHaveAccessibleDescription("Saves Notes. Status and Company can wait.");
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Doesn't apply" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Not connected" }));
+    expect(save).toHaveAccessibleDescription("Saves Status, Notes and Company.");
+
+    await userEvent.click(save);
+    expect(updateConnection).toHaveBeenCalledWith("c1", {
+      status: "not_connected",
+      notes_summary: "Met at a meetup",
+      company_not_applicable: true,
+    });
+  });
+
+  it("tells the page while Connected opens the first-interaction block", async () => {
+    const onChange = vi.fn();
+    render(
+      <MissingInfoForm connection={gappy} submitLabel="Save" onSaved={vi.fn()} onBecomingConnectedChange={onChange} />,
+    );
+    expect(onChange).toHaveBeenLastCalledWith(false);
+    await userEvent.click(screen.getByRole("radio", { name: "Connected" }));
+    expect(onChange).toHaveBeenLastCalledWith(true);
+    await userEvent.click(screen.getByRole("radio", { name: "Pending" }));
+    expect(onChange).toHaveBeenLastCalledWith(false);
+  });
+});

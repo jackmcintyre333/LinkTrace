@@ -310,6 +310,79 @@ describe("ConnectionDetailPage", () => {
     expect(screen.getByRole("region", { name: "Next follow-up" })).toBeInTheDocument();
   });
 
+  it("opens the person's Edit form in a modal dialog and returns focus to Edit", async () => {
+    renderPage();
+    const edit = (await screen.findAllByRole("button", { name: /^Edit$/ }))[0];
+    await userEvent.click(edit);
+    const dialog = screen.getByRole("dialog", { name: "Edit details" });
+    expect(dialog).toHaveAttribute("open");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(edit).toHaveFocus();
+  });
+
+  it("opens an interaction's Edit form in a modal dialog", async () => {
+    renderPage("/connections/c1?interaction=meeting");
+    await screen.findByRole("list", { name: /Interactions/ });
+    await userEvent.click(within(detail()).getByRole("button", { name: /Edit/ }));
+    const dialog = screen.getByRole("dialog", { name: "Edit interaction" });
+    expect(within(dialog).getByTestId("edit-form")).toBeInTheDocument();
+    // The detail card stays behind the backdrop.
+    expect(detail()).toHaveTextContent("Coffee chat");
+  });
+
+  it("selects the first interaction created through Edit, even when it's older than Added", async () => {
+    mocked.getConnection.mockResolvedValue(makeConnection({ status: "pending" }));
+    const addedToday = makeInteraction({ id: "added-today", interaction_type: "status_change", status_to: "pending", interaction_date: "2026-12-21T15:00:00Z" });
+    mocked.listInteractions.mockResolvedValue([addedToday]);
+    mocked.updateConnection.mockReset().mockResolvedValue(makeConnection());
+    renderPage();
+    await userEvent.click((await screen.findAllByRole("button", { name: /^Edit$/ }))[0]);
+    const firstMeeting = makeInteraction({ id: "first", interaction_type: "meeting", message: "Lunch", interaction_date: "2026-12-20T12:00:00Z" });
+    const connectedMark = makeInteraction({ id: "mark", interaction_type: "status_change", status_from: "pending", status_to: "connected", interaction_date: "2026-12-20T12:00:00Z" });
+    mocked.listInteractions.mockResolvedValue([addedToday, firstMeeting, connectedMark]);
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/connections/c1?interaction=first"));
+    expect(detail()).toHaveTextContent("Lunch");
+  });
+
+  it("keeps the selection when a save creates no interaction", async () => {
+    mocked.updateConnection.mockReset().mockResolvedValue(makeConnection());
+    renderPage("/connections/c1?interaction=email");
+    await userEvent.click((await screen.findAllByRole("button", { name: /^Edit$/ }))[0]);
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocked.listInteractions).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("location")).toHaveTextContent("/connections/c1?interaction=email");
+  });
+
+  describe("gaps form", () => {
+    beforeEach(() => {
+      mocked.getConnection.mockResolvedValue(makeConnection({ status: "unknown", missing_fields: ["status"] }));
+      mocked.listInteractions.mockResolvedValue([added]);
+      mocked.updateConnection.mockReset().mockResolvedValue(makeConnection({ updated_at: "2026-12-21T00:00:00Z" }));
+    });
+
+    it("hides the log form and connect prompt while Connected asks for the first interaction", async () => {
+      renderPage();
+      await userEvent.click(await screen.findByRole("radio", { name: "Connected" }));
+      expect(screen.queryByTestId("log-form")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Log an interaction to connect/)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("radio", { name: "Pending" }));
+      expect(screen.getByTestId("log-form")).toBeInTheDocument();
+      expect(screen.getByText(/Log an interaction to connect/)).toBeInTheDocument();
+    });
+
+    it("selects the first interaction it created", async () => {
+      renderPage();
+      await userEvent.click(await screen.findByRole("radio", { name: "Connected" }));
+      const first = makeInteraction({ id: "first", interaction_type: "call", message: "Intro call", interaction_date: "2026-04-01T12:00:00Z" });
+      mocked.listInteractions.mockResolvedValue([added, first]);
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/connections/c1?interaction=first"));
+      expect(detail()).toHaveTextContent("Intro call");
+    });
+  });
+
   describe("on a small screen", () => {
     beforeEach(() => {
       vi.stubGlobal(
@@ -338,6 +411,24 @@ describe("ConnectionDetailPage", () => {
       const prompt = await screen.findByText(/Log an interaction to connect/);
       const timeline = screen.getByRole("region", { name: "Timeline" });
       expect(prompt.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("puts the log form right under the connect prompt, before the timeline", async () => {
+      mocked.getConnection.mockResolvedValue(makeConnection({ status: "not_connected" }));
+      renderPage();
+      const prompt = await screen.findByText(/Log an interaction to connect/);
+      const form = screen.getByRole("region", { name: "Log an interaction" });
+      const timeline = screen.getByRole("region", { name: "Timeline" });
+      expect(prompt.nextElementSibling).toBe(form);
+      expect(form.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.getAllByTestId("log-form")).toHaveLength(1);
+    });
+
+    it("keeps the log form in the side column for connected people", async () => {
+      renderPage();
+      const form = await screen.findByRole("region", { name: "Log an interaction" });
+      const timeline = screen.getByRole("region", { name: "Timeline" });
+      expect(timeline.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
   });
 });

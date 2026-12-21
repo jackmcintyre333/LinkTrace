@@ -126,17 +126,29 @@ export function Timeline({ interactions, selectedId, onSelect, onLog }: Timeline
   // Small screens: only the most recent entries until "Show all" (or a hidden item is selected).
   const selectedIndex = interactions.findIndex((i) => i.id === selectedId);
   const hiddenCount = Math.max(0, interactions.length - COLLAPSED_COUNT);
-  const collapsed = small && !showAll && hiddenCount > 0 && (selectedIndex < 0 || selectedIndex >= hiddenCount);
+  const collapsible = small && hiddenCount > 0;
+  const collapsed = collapsible && !showAll && (selectedIndex < 0 || selectedIndex >= hiddenCount);
+  const showFewer = () => {
+    setShowAll(false);
+    // Don't leave the selection on an entry that's about to be hidden.
+    if (selectedIndex >= 0 && selectedIndex < hiddenCount) onSelect(interactions[interactions.length - 1].id);
+  };
   const visible = collapsed ? interactions.slice(hiddenCount) : interactions;
   // Roving tab stop: only the selected item (or the first shown) is in the tab order.
   const tabStop = visible.some((i) => i.id === selectedId) ? selectedId : visible[0]?.id;
 
   return (
     <div ref={bandRef} className="timeline-band">
-      {collapsed && (
+      {collapsed ? (
         <button type="button" onClick={() => setShowAll(true)} className="timeline-show-all link">
           Show all {interactions.length}
         </button>
+      ) : (
+        collapsible && (
+          <button type="button" onClick={showFewer} className="timeline-show-all link">
+            Show fewer
+          </button>
+        )
       )}
       <ol className="timeline" aria-label="Interactions, oldest first" onKeyDown={handleKeyDown}>
         {visible.map((i) => {
