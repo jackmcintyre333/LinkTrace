@@ -47,6 +47,13 @@ spec:
                     name: api-config
                 - secretRef:
                     name: api-secrets
+              # The image already runs as uid 65532; this makes the cluster refuse
+              # to start it as root if that ever changes.
+              securityContext:
+                runAsNonRoot: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
               resources:
                 requests:
                   cpu: 50m
