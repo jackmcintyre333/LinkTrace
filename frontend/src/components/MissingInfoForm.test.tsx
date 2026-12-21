@@ -173,6 +173,30 @@ describe("MissingInfoForm checklist", () => {
     });
   });
 
+  it("doesn't count the connected date as a gap when blank saves today", async () => {
+    render(
+      <MissingInfoForm
+        connection={makeConnection({ status: "unknown", connected_on: null, missing_fields: ["status", "connected_on"] })}
+        submitLabel="Save"
+        onSaved={vi.fn()}
+      />,
+    );
+    const items = () => Array.from(needed().querySelectorAll("li")).map((li) => li.textContent);
+    // Pending keeps it a gap: blank saves nothing.
+    await userEvent.click(screen.getByRole("radio", { name: "Pending" }));
+    expect(items()).toEqual(["Status (filled in)", "When you connected (missing)"]);
+
+    await userEvent.click(screen.getByRole("radio", { name: "Connected" }));
+    expect(items()).toEqual(["Status (filled in)"]);
+    expect(screen.queryByText("Needed")).not.toBeInTheDocument();
+    expect(screen.getByText("Leave blank for today.")).toBeInTheDocument();
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toHaveAccessibleDescription("Saves Status and today as when you connected.");
+
+    await userEvent.type(screen.getByLabelText("When you connected"), "2026-10-15");
+    expect(save).toHaveAccessibleDescription("Saves Status.");
+  });
+
   it("tells the page while Connected opens the first-interaction block", async () => {
     const onChange = vi.fn();
     render(

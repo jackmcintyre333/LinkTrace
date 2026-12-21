@@ -235,6 +235,14 @@ describe("ConnectionDetailPage", () => {
     expect(screen.queryByText("Save details about the person")).not.toBeInTheDocument();
   });
 
+  it("keeps the gaps box below the timeline on wider screens", async () => {
+    mocked.getConnection.mockResolvedValue(makeConnection({ status: "unknown", missing_fields: ["status"] }));
+    renderPage();
+    const gaps = await screen.findByRole("region", { name: "A few gaps" });
+    const timeline = screen.getByRole("region", { name: "Timeline" });
+    expect(timeline.compareDocumentPosition(gaps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("Log end cap focuses the log form", async () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Log" }));
@@ -372,6 +380,13 @@ describe("ConnectionDetailPage", () => {
       expect(screen.getByText(/Log an interaction to connect/)).toBeInTheDocument();
     });
 
+    it("Log end cap leads to the gaps box's first interaction while Connected is chosen", async () => {
+      renderPage();
+      await userEvent.click(await screen.findByRole("radio", { name: "Connected" }));
+      await userEvent.click(screen.getByRole("button", { name: "Log" }));
+      expect(screen.getByRole("radio", { name: "No interaction yet" })).toHaveFocus();
+    });
+
     it("selects the first interaction it created", async () => {
       renderPage();
       await userEvent.click(await screen.findByRole("radio", { name: "Connected" }));
@@ -422,6 +437,17 @@ describe("ConnectionDetailPage", () => {
       expect(prompt.nextElementSibling).toBe(form);
       expect(form.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(screen.getAllByTestId("log-form")).toHaveLength(1);
+    });
+
+    it("puts the gaps box first, above the connect prompt and log form", async () => {
+      mocked.getConnection.mockResolvedValue(makeConnection({ status: "unknown", missing_fields: ["status"] }));
+      renderPage();
+      const gaps = await screen.findByRole("region", { name: "A few gaps" });
+      const prompt = screen.getByText(/Log an interaction to connect/);
+      const form = screen.getByRole("region", { name: "Log an interaction" });
+      expect(gaps.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(gaps.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.getAllByRole("region", { name: "A few gaps" })).toHaveLength(1);
     });
 
     it("keeps the log form in the side column for connected people", async () => {

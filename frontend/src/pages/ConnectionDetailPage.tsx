@@ -28,6 +28,7 @@ export function ConnectionDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const logRef = useRef<HTMLElement>(null);
+  const gapsRef = useRef<HTMLElement>(null);
   const small = useIsSmallScreen();
 
   const load = useCallback(async (): Promise<Interaction[] | undefined> => {
@@ -79,8 +80,11 @@ export function ConnectionDetailPage() {
     if (created) select(created.id);
   };
 
+  // While the gaps box asks for the first interaction, "+ Log" leads there instead.
   const focusLogForm = () => {
-    const section = logRef.current;
+    const section = gapsConnecting
+      ? gapsRef.current?.querySelector<HTMLElement>("[data-first-interaction]")
+      : logRef.current;
     if (!section) return;
     section.scrollIntoView?.({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
     // The type chooser comes first; focus its checked radio so arrow keys work at once.
@@ -151,6 +155,28 @@ export function ConnectionDetailPage() {
       />
     </section>
   );
+  const gapsBox = !editing && missing.length > 0 && (
+    <section ref={gapsRef} aria-labelledby="gaps-heading" className="rounded-2xl border border-mark bg-mark-soft p-5 sm:p-6">
+      <h2 id="gaps-heading" className="flex items-center gap-2 font-display text-lg font-medium">
+        <Icon name="highlighter" className="size-[18px] text-mark-ink" />
+        A few gaps
+      </h2>
+      <p className="mt-1 text-sm text-pretty text-ink-2">
+        So you remember who this is and when to follow up. Fill in what you know; the rest
+        can wait.
+      </p>
+      <div className="mt-5">
+        <MissingInfoForm
+          key={connection.updated_at}
+          connection={connection}
+          submitLabel="Save"
+          onBecomingConnectedChange={setGapsConnecting}
+          // Reload history too: choosing a status records a change.
+          onSaved={() => void reloadSelectingNew()}
+        />
+      </div>
+    </section>
+  );
   // On phones, someone not yet connected gets the prompt and the form it points to together, up top.
   const logFormOnTop = small && !connected;
 
@@ -211,6 +237,8 @@ export function ConnectionDetailPage() {
         </div>
       </header>
 
+      {/* On phones the gaps come first, so status is settled before logging. */}
+      {small && gapsBox}
       {small && showFollowUp && followUp}
       {logFormOnTop && logForm}
 
@@ -244,28 +272,7 @@ export function ConnectionDetailPage() {
 
       <div className="grid gap-10 lg:grid-cols-[1fr_19rem] lg:gap-12">
         <div className="min-w-0 space-y-10">
-          {!editing && missing.length > 0 && (
-            <section className="rounded-2xl border border-mark bg-mark-soft p-5 sm:p-6">
-              <h2 className="flex items-center gap-2 font-display text-lg font-medium">
-                <Icon name="highlighter" className="size-[18px] text-mark-ink" />
-                A few gaps
-              </h2>
-              <p className="mt-1 text-sm text-pretty text-ink-2">
-                So you remember who this is and when to follow up. Fill in what you know; the rest
-                can wait.
-              </p>
-              <div className="mt-5">
-                <MissingInfoForm
-                  key={connection.updated_at}
-                  connection={connection}
-                  submitLabel="Save"
-                  onBecomingConnectedChange={setGapsConnecting}
-                  // Reload history too: choosing a status records a change.
-                  onSaved={() => void reloadSelectingNew()}
-                />
-              </div>
-            </section>
-          )}
+          {!small && gapsBox}
 
           {editing && (
             <Modal title="Edit details" onClose={() => setEditing(false)}>

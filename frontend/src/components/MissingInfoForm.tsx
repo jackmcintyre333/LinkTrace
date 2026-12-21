@@ -59,6 +59,8 @@ export function MissingInfoForm({
     !logging && (missing.includes("connected_on") || (status === "connected" && !connection.connected_on));
   // "No interaction yet" counts the follow-up from when they connected.
   const connectedDay = askDate ? connectedOn : connection.connected_on;
+  // Becoming connected with no date given saves today, so the date isn't a gap then.
+  const dateDefaultsToday = becomingConnected && askDate;
   const firstChanges = becomingConnected ? firstInteractionChanges(first, connectedDay) : {};
 
   const changes: ConnectionUpdate = {};
@@ -86,8 +88,10 @@ export function MissingInfoForm({
     linkedin_url: !!(changes.linkedin_url || changes.linkedin_not_applicable),
     company: !!(changes.company || changes.company_not_applicable),
   };
-  const done = missing.filter((f) => filled[f]).map((f) => MISSING_FIELD_LABELS[f]);
-  const left = missing.filter((f) => !filled[f]).map((f) => MISSING_FIELD_LABELS[f]);
+  const checklist = missing.filter((f) => !(f === "connected_on" && dateDefaultsToday));
+  const done = checklist.filter((f) => filled[f]).map((f) => MISSING_FIELD_LABELS[f]);
+  const left = checklist.filter((f) => !filled[f]).map((f) => MISSING_FIELD_LABELS[f]);
+  if (dateDefaultsToday && !connectedOn) done.push("today as when you connected");
   const saveHint = !hasChanges
     ? "Fill in at least one item to save."
     : `Saves ${listing(done.length ? done : ["your changes"])}${logging ? " and logs the first interaction" : ""}.` +
@@ -117,7 +121,7 @@ export function MissingInfoForm({
         <label htmlFor={`${id}-date`} className="label">
           {MISSING_FIELD_LABELS.connected_on}
         </label>
-        <Needed done={filled.connected_on} />
+        {(!dateDefaultsToday || filled.connected_on) && <Needed done={filled.connected_on} />}
       </div>
       <div className="mt-1.5 flex gap-2">
         <input
@@ -126,25 +130,25 @@ export function MissingInfoForm({
           value={connectedOn}
           max={todayIso()}
           onChange={(e) => setConnectedOn(e.target.value)}
-          className="input input-marked mt-0"
+          className={`input mt-0 ${dateDefaultsToday ? "" : "input-marked"}`}
         />
         <button type="button" onClick={() => setConnectedOn(todayIso())} className="btn btn-secondary">
           Today
         </button>
       </div>
-      <p className="hint">Roughly is fine.</p>
+      <p className="hint">{dateDefaultsToday ? "Leave blank for today." : "Roughly is fine."}</p>
     </div>
   );
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      {missing.length > 0 && (
+      {checklist.length > 0 && (
         <div>
           <p id={`${id}-needed`} className="text-sm font-medium">
             Still needed
           </p>
           <ul aria-labelledby={`${id}-needed`} className="mt-1.5 flex flex-wrap gap-1.5">
-            {missing.map((f) => (
+            {checklist.map((f) => (
               <li
                 key={f}
                 className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[13px] font-medium ${
@@ -193,7 +197,7 @@ export function MissingInfoForm({
       {askDate && !becomingConnected && dateField}
 
       {becomingConnected && (
-        <div className="rounded-2xl bg-sunken p-5">
+        <div data-first-interaction className="scroll-mt-6 rounded-2xl bg-sunken p-5">
           <FirstInteractionFields
             value={first}
             onChange={setFirst}
