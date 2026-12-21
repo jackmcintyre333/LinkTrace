@@ -1,17 +1,17 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { ConnectionForm } from "../components/ConnectionForm";
 import { FollowUpCard } from "../components/FollowUpCard";
 import { Icon, type IconName } from "../components/Icon";
+import { InteractionDetail } from "../components/InteractionDetail";
 import { InteractionForm } from "../components/InteractionForm";
 import { MissingInfoForm } from "../components/MissingInfoForm";
-import { StatusBadge, STATUS_LABELS } from "../components/StatusBadge";
+import { StatusBadge } from "../components/StatusBadge";
+import { chronological, prefersReducedMotion, Timeline } from "../components/Timeline";
 import { Alert, Avatar, Loading } from "../components/ui";
 import {
   connectionName,
-  formatDate,
-  formatDateTime,
   missingSummary,
   roleLine,
 } from "../lib/utils";
@@ -26,6 +26,8 @@ export function ConnectionDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const logRef = useRef<HTMLElement>(null);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -48,6 +50,33 @@ export function ConnectionDetailPage() {
     void load();
   }, [load]);
 
+  const history = useMemo(() => chronological(interactions), [interactions]);
+  // Selection lives in the URL (?interaction=<id>); default is the newest item.
+  const requested = searchParams.get("interaction");
+  const selected = history.find((i) => i.id === requested) ?? history[history.length - 1] ?? null;
+
+  const select = (interactionId: string | null) =>
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        if (interactionId) params.set("interaction", interactionId);
+        else params.delete("interaction");
+        return params;
+      },
+      { replace: true },
+    );
+
+  const focusLogForm = () => {
+    const section = logRef.current;
+    if (!section) return;
+    section.scrollIntoView?.({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+    // The type chooser comes first; focus its checked radio so arrow keys work at once.
+    const target =
+      section.querySelector<HTMLElement>("input:checked") ??
+      section.querySelector<HTMLElement>("input, textarea, select");
+    target?.focus({ preventScroll: true });
+  };
+
   const handleDelete = async () => {
     if (!id || !confirm("Delete this connection? This cannot be undone.")) return;
     setDeleting(true);
@@ -69,6 +98,8 @@ export function ConnectionDetailPage() {
   const missing = connection.missing_fields;
   const name = connectionName(connection.first_name, connection.last_name);
   const role = roleLine(connection.job_title, connection.company);
+  const connected = connection.status === "connected";
+  const firstName = connection.first_name || "this person";
   const saveFlag = async (changes: ConnectionUpdate) => {
     try {
       setConnection(await api.updateConnection(connection.id, changes));
@@ -138,6 +169,29 @@ export function ConnectionDetailPage() {
 
       {error && <Alert>{error}</Alert>}
 
+      <section aria-labelledby="timeline-heading" className="space-y-4">
+        <h2 id="timeline-heading" className="eyebrow">
+          Timeline
+        </h2>
+        <Timeline
+          interactions={history}
+          selectedId={selected?.id ?? null}
+          onSelect={select}
+          onLog={focusLogForm}
+        />
+        {selected && (
+          <InteractionDetail
+            key={selected.id}
+            interaction={selected}
+            onSaved={load}
+            onDeleted={async () => {
+              select(null); // fall back to the newest
+              await load();
+            }}
+          />
+        )}
+      </section>
+
       <div className="grid gap-10 lg:grid-cols-[1fr_19rem] lg:gap-12">
         <div className="min-w-0 space-y-10">
           {!editing && missing.length > 0 && (
@@ -173,19 +227,32 @@ export function ConnectionDetailPage() {
                   const updated = await api.updateConnection(connection.id, data);
                   setConnection(updated);
                   setEditing(false);
+                  // A status change (or first interaction) adds history.
+                  await load();
                 }}
               />
             </section>
           ) : (
             <>
-              {connection.notes_summary && (
+              {/* "A few gaps" already asks for notes when they're missing. */}
+              {!missing.includes("notes_summary") && (
                 <section aria-labelledby="notes-heading">
-                  <h2 id="notes-heading" className="eyebrow mb-3">
+                  <h2 id="notes-heading" className="eyebrow">
                     Notes
                   </h2>
-                  <p className="border-l-2 border-mark pl-4 text-[15px] leading-relaxed whitespace-pre-wrap text-ink">
-                    {connection.notes_summary}
-                  </p>
+                  <p className="mt-1 mb-3 text-[13px] text-ink-3">Save details about the person</p>
+                  {connection.notes_summary ? (
+                    <p className="border-l-2 border-mark pl-4 text-[15px] leading-relaxed whitespace-pre-wrap text-ink">
+                      {connection.notes_summary}
+                    </p>
+                  ) : (
+                    <p className="text-sm text-ink-3">
+                      Nothing yet.{" "}
+                      <button type="button" onClick={() => setEditing(true)} className="link cursor-pointer">
+                        Add notes
+                      </button>
+                    </p>
+                  )}
                 </section>
               )}
 
@@ -226,33 +293,27 @@ export function ConnectionDetailPage() {
               </section>
             </>
           )}
-
-          <section aria-labelledby="timeline-heading">
-            <h2 id="timeline-heading" className="eyebrow mb-4">
-              Timeline
-            </h2>
-            {interactions.length === 0 ? (
-              <p className="text-sm text-ink-3">Nothing logged yet. Your first conversation goes here.</p>
-            ) : (
-              <ol className="relative space-y-6 before:absolute before:top-2 before:bottom-2 before:left-[5px] before:w-px before:bg-line-strong">
-                {interactions.map((i) => (
-                  <TimelineItem key={i.id} interaction={i} />
-                ))}
-              </ol>
-            )}
-          </section>
         </div>
 
         <aside className="space-y-6 lg:sticky lg:top-10 lg:self-start">
-          <FollowUpCard connection={connection} onUpdated={setConnection} />
+          {connected ? (
+            <FollowUpCard connection={connection} onUpdated={setConnection} />
+          ) : (
+            <p className="rounded-2xl border border-accent/30 bg-accent-soft p-5 font-display text-lg leading-snug font-medium text-balance">
+              Log an interaction to connect with {firstName} and schedule a follow-up
+            </p>
+          )}
 
-          <section className="card p-5" aria-labelledby="log-heading">
+          <section ref={logRef} id="log-interaction" className="card scroll-mt-6 p-5" aria-labelledby="log-heading">
             <h2 id="log-heading" className="mb-5 font-display text-lg font-medium">
               Log an interaction
             </h2>
             <InteractionForm
+              personFirstName={connection.first_name ?? undefined}
+              willConnect={!connected}
               onSubmit={async (data) => {
                 await api.createInteraction(connection.id, data);
+                select(null); // show the new (newest) entry
                 await load();
               }}
             />
@@ -286,54 +347,6 @@ function ContactLink({
       <Icon name={icon} className="size-3.5" />
       <span className="truncate">{children}</span>
     </a>
-  );
-}
-
-function TimelineItem({ interaction: i }: { interaction: Interaction }) {
-  const isStatus = i.interaction_type === "status_change";
-  const title = isStatus
-    ? i.status_from
-      ? "Status changed"
-      : "Added to your network"
-    : i.interaction_type[0].toUpperCase() + i.interaction_type.slice(1);
-
-  return (
-    <li className="relative pl-7">
-      <span
-        aria-hidden="true"
-        className={`absolute top-1.5 left-0 size-[11px] rounded-full ring-4 ring-paper ${
-          isStatus ? "border-2 border-line-strong bg-paper" : "bg-accent"
-        }`}
-      />
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-        <p className={`text-sm font-medium ${isStatus ? "text-ink-2" : ""}`}>
-          {title}
-          {i.outreach_method && <span className="font-normal text-ink-3"> via {i.outreach_method}</span>}
-        </p>
-        <time dateTime={i.interaction_date} className="text-xs text-ink-3 tabular-nums" title={formatDateTime(i.interaction_date)}>
-          {formatDate(i.interaction_date)}
-        </time>
-      </div>
-      {i.status_to && (
-        <p className="mt-1 text-[13px] text-ink-3">
-          {i.status_from && (
-            <>
-              {STATUS_LABELS[i.status_from]}
-              <span aria-hidden="true" className="mx-1.5">
-                →
-              </span>
-              <span className="sr-only">to </span>
-            </>
-          )}
-          <span className="font-medium text-ink-2">{STATUS_LABELS[i.status_to]}</span>
-        </p>
-      )}
-      {i.message && (
-        <p className="mt-2 rounded-xl bg-surface px-4 py-3 text-sm whitespace-pre-wrap text-ink shadow-[0_0_0_1px_var(--color-line)]">
-          {i.message}
-        </p>
-      )}
-    </li>
   );
 }
 

@@ -25,7 +25,7 @@ export const MAX_FOLLOWUP_DAYS = 730;
 /** Reminders are due at this hour in the user's time zone. */
 const REMINDER_HOUR = 9;
 
-/** The local calendar day `days` from today, as YYYY-MM-DD. */
+/** The local calendar day `days` after `now` (default today), as YYYY-MM-DD. */
 export function localDayFromToday(days: number, now = new Date()): string {
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
   return localDay(d);
@@ -37,21 +37,43 @@ export function localDay(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** The day the reminder lands on, as YYYY-MM-DD; null for none, "" if no custom date yet. */
-export function followupDay(value: FollowupValue, now = new Date()): string | null {
+/** A YYYY-MM-DD day as a local Date at `hour`. */
+export function dayAt(day: string, hour: number): Date {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y, m - 1, d, hour);
+}
+
+/**
+ * When something happened, for the API: the current time for today (so it
+ * sorts after earlier entries), otherwise noon local on that day.
+ */
+export function whenIso(day: string, now = new Date()): string {
+  return day === localDay(now) ? now.toISOString() : dayAt(day, 12).toISOString();
+}
+
+/**
+ * The day the reminder lands on, as YYYY-MM-DD; null for none, "" if no custom date yet.
+ * Presets count from `anchor` (a Date, or a YYYY-MM-DD day such as the interaction date).
+ */
+export function followupDay(value: FollowupValue, anchor: Date | string = new Date()): string | null {
   if (value.choice === "none") return null;
   if (value.choice === "custom") return value.customDate;
-  return localDayFromToday(Number(value.choice), now);
+  const from = typeof anchor === "string" ? (anchor ? dayAt(anchor, 12) : new Date()) : anchor;
+  return localDayFromToday(Number(value.choice), from);
+}
+
+/** True when the reminder day is before today: the server makes it due now. */
+export function followupIsPast(day: string | null, now = new Date()): boolean {
+  return !!day && day < localDay(now);
 }
 
 /**
  * The timestamp to send to the API: 09:00 local on the chosen day.
  * null means no reminder; undefined means a custom date is still missing.
  */
-export function followupIso(value: FollowupValue, now = new Date()): string | null | undefined {
-  const day = followupDay(value, now);
+export function followupIso(value: FollowupValue, anchor: Date | string = new Date()): string | null | undefined {
+  const day = followupDay(value, anchor);
   if (day === null) return null;
   if (!day) return undefined;
-  const [y, m, d] = day.split("-").map(Number);
-  return new Date(y, m - 1, d, REMINDER_HOUR).toISOString();
+  return dayAt(day, REMINDER_HOUR).toISOString();
 }

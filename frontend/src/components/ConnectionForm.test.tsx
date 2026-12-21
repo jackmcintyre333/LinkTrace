@@ -57,14 +57,58 @@ describe("ConnectionForm follow-up", () => {
     expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("next_followup_at");
   });
 
-  it("keeps an existing follow-up when becoming connected", async () => {
-    const { onSubmit, submit } = setup(
-      makeConnection({ status: "pending", next_followup_at: "2027-03-01T09:00:00Z" }),
-    );
-    await userEvent.click(screen.getByRole("radio", { name: "Connected" }));
+  it("asks nothing about a first interaction for someone already connected", () => {
+    setup(makeConnection());
+    expect(screen.queryByRole("group", { name: "First interaction" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("When you connected")).toBeInTheDocument();
+  });
+});
+
+describe("ConnectionForm first interaction", () => {
+  freezeTime();
+
+  it("is only asked once Connected is chosen, defaulting to logging it now", async () => {
+    setup();
+    expect(screen.queryByRole("group", { name: "First interaction" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Pending" }));
+    expect(screen.queryByRole("group", { name: "First interaction" })).not.toBeInTheDocument();
     expect(picker()).not.toBeInTheDocument();
-    expect(screen.getByText(/Your follow-up stays on/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Connected" }));
+    expect(screen.getByRole("radio", { name: "Log it now" })).toBeChecked();
+    expect(screen.queryByLabelText("When you connected")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "No interaction yet" }));
+    expect(screen.getByLabelText("When you connected")).toBeInTheDocument();
+  });
+
+  it("logs it now, dated by When, and counts the follow-up from that date", async () => {
+    const { onSubmit, submit } = setup();
+    await userEvent.click(screen.getByRole("radio", { name: "Connected" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Log it now" }));
+    expect(screen.queryByLabelText("When you connected")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Meeting" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Yesterday" }));
+    await userEvent.type(screen.getByLabelText("Interaction notes"), "Coffee");
     await submit();
-    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("next_followup_at");
+
+    const sent = onSubmit.mock.calls[0][0];
+    expect(sent.first_interaction).toEqual({
+      interaction_type: "meeting",
+      outreach_method: null,
+      message: "Coffee",
+      interaction_date: new Date(2027, 0, 14, 12).toISOString(),
+    });
+    expect(sent.connected_on).toBe("2027-01-14");
+    expect(sent.next_followup_at).toBe(nineAmIn(179));
+  });
+
+  it("asks on edit when the status switches to Connected", async () => {
+    const { onSubmit, submit } = setup(makeConnection({ status: "pending" }));
+    expect(screen.queryByRole("group", { name: "First interaction" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Connected" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Log it now" }));
+    await submit();
+    expect(onSubmit.mock.calls[0][0].first_interaction.interaction_type).toBe("outreach");
   });
 });

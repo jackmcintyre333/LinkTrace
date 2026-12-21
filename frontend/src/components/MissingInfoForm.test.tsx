@@ -54,4 +54,38 @@ describe("MissingInfoForm follow-up", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(updateConnection).toHaveBeenCalledWith("c1", { status: "pending" });
   });
+
+  it("logs a first interaction instead of asking when they connected", async () => {
+    render(
+      <MissingInfoForm
+        connection={makeConnection({ status: "unknown", connected_on: null, missing_fields: ["status", "connected_on"] })}
+        submitLabel="Save"
+        onSaved={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("When you connected")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Connected" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Log it now" }));
+    expect(screen.queryByLabelText("When you connected")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Pick a date" }));
+    await userEvent.clear(screen.getByLabelText("Date"));
+    await userEvent.type(screen.getByLabelText("Date"), "2026-01-10");
+    await userEvent.click(screen.getByRole("radio", { name: "LinkedIn" }));
+    // Six months after the interaction has passed already.
+    expect(screen.getByText("That date has passed, so this follow-up will be due now.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(updateConnection).toHaveBeenCalledWith("c1", {
+      status: "connected",
+      connected_on: "2026-01-10",
+      next_followup_at: new Date(2026, 6, 9, 9).toISOString(),
+      first_interaction: {
+        interaction_type: "linkedin",
+        outreach_method: null,
+        message: null,
+        interaction_date: new Date(2026, 0, 10, 12).toISOString(),
+      },
+    });
+  });
 });

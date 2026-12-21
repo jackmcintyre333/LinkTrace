@@ -1,7 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { freezeTime, nineAmIn } from "../test/fixtures";
+import { NOW, freezeTime, nineAmIn } from "../test/fixtures";
+import type { Interaction } from "../types";
 import { InteractionForm } from "./InteractionForm";
 
 function setup() {
@@ -54,5 +55,99 @@ describe("InteractionForm follow-up", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add to timeline" }));
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByText("Pick a follow-up date.")).toBeInTheDocument();
+  });
+});
+
+describe("InteractionForm when", () => {
+  freezeTime();
+
+  it("dates today's interaction now and counts the follow-up from a past day", async () => {
+    const { onSubmit, submit } = setup();
+    await userEvent.click(screen.getByRole("radio", { name: "Yesterday" }));
+    await submit();
+    const sent = onSubmit.mock.calls[0][0];
+    expect(sent.interaction_date).toBe(new Date(2027, 0, 14, 12).toISOString());
+    expect(sent.followup_reminder_date).toBe(nineAmIn(179));
+  });
+
+  it("sends now for today", async () => {
+    const { onSubmit, submit } = setup();
+    await submit();
+    expect(onSubmit.mock.calls[0][0].interaction_date).toBe(NOW.toISOString());
+  });
+
+  it("says logging connects the person", () => {
+    render(<InteractionForm onSubmit={vi.fn()} willConnect personFirstName="Ada" />);
+    expect(screen.getByText("Logging this marks Ada as connected.")).toBeInTheDocument();
+  });
+});
+
+const existing: Interaction = {
+  id: "i1",
+  connection_id: "c1",
+  interaction_type: "call",
+  direction: "outbound",
+  outreach_method: "Phone",
+  message: "Talked about jobs",
+  interaction_date: new Date(2026, 10, 3, 16, 30).toISOString(),
+  followup_reminder_date: null,
+  status_from: null,
+  status_to: null,
+  created_at: "2026-11-03T16:30:00Z",
+};
+
+describe("InteractionForm edit mode", () => {
+  freezeTime();
+
+  function setupEdit() {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    const onCancel = vi.fn();
+    render(<InteractionForm initial={existing} onSubmit={onSubmit} onCancel={onCancel} />);
+    return { onSubmit, onCancel };
+  }
+
+  it("prefills, hides the follow-up and sends only the interaction's fields", async () => {
+    const { onSubmit } = setupEdit();
+    expect(screen.getByRole("radio", { name: "Call" })).toBeChecked();
+    expect(screen.getByLabelText(/Via/)).toHaveValue("Phone");
+    expect(screen.getByLabelText("Notes")).toHaveValue("Talked about jobs");
+    expect(screen.getByLabelText("Date")).toHaveValue("2026-11-03");
+    expect(screen.queryByRole("radio", { name: "6 months" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Meeting" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    // The day is unchanged, so its original time is kept.
+    expect(onSubmit).toHaveBeenCalledWith({
+      interaction_type: "meeting",
+      outreach_method: "Phone",
+      message: "Talked about jobs",
+      interaction_date: existing.interaction_date,
+    });
+  });
+
+  it("moves the date to noon on a new day", async () => {
+    const { onSubmit } = setupEdit();
+    await userEvent.click(screen.getByRole("radio", { name: "Yesterday" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(onSubmit.mock.calls[0][0].interaction_date).toBe(new Date(2027, 0, 14, 12).toISOString());
+  });
+
+  it("cancels", async () => {
+    const { onCancel } = setupEdit();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalled();
+  });
+
+  it("keeps ids unique next to a log form", () => {
+    render(
+      <>
+        <InteractionForm initial={existing} onSubmit={vi.fn()} />
+        <InteractionForm onSubmit={vi.fn()} />
+      </>,
+    );
+    const notes = screen.getAllByLabelText("Notes");
+    expect(notes).toHaveLength(2);
+    expect(notes[0].id).not.toBe(notes[1].id);
+    expect(document.querySelectorAll("#interaction-type")).toHaveLength(1);
   });
 });

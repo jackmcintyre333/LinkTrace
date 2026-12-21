@@ -202,3 +202,60 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* timeline (agent A) */
+@layer components {
+  /* Vertical list below sm; a horizontal band that scrolls inside itself from sm up. */
+  .timeline-band {
+    @apply relative sm:overflow-x-auto sm:px-1 sm:overscroll-x-contain sm:pt-1 sm:pb-3;
+    scrollbar-width: thin;
+  }
+  .timeline {
+    @apply relative flex flex-col gap-2 pl-6 sm:w-max sm:min-w-full sm:flex-row sm:items-center sm:gap-3 sm:pl-0;
+  }
+  /* The connecting rule: down the left edge, or across the middle. */
+  .timeline::before {
+    content: "";
+    @apply pointer-events-none absolute top-2 bottom-2 left-[7px] w-px bg-line-strong sm:top-1/2 sm:right-0 sm:bottom-auto sm:left-0 sm:h-px sm:w-auto;
+  }
+  .timeline-item {
+    @apply relative shrink-0;
+  }
+  /* Bullet on the vertical rule for each item (small screens only). */
+  .timeline-item::before {
+    content: "";
+    @apply absolute top-1/2 -left-[21px] size-[9px] -translate-y-1/2 rounded-full bg-accent ring-4 ring-paper sm:hidden;
+  }
+  .timeline-item-system::before,
+  .timeline-hint::before,
+  .timeline-item:last-child::before {
+    @apply hidden;
+  }
+
+  .timeline-card {
+    @apply block w-full cursor-pointer rounded-xl border border-line bg-surface px-3.5 py-2.5 text-left transition-[border-color,box-shadow,background-color] duration-150 hover:border-ink-3 sm:w-48;
+  }
+  .timeline-card[aria-pressed="true"] {
+    @apply border-accent bg-accent-soft shadow-[0_0_0_1px_var(--color-accent)];
+  }
+
+  .timeline-marker {
+    @apply flex cursor-pointer items-center gap-2 rounded-lg bg-paper px-1.5 py-1 text-ink-2 transition-colors hover:text-ink sm:flex-col sm:gap-1 sm:px-2;
+  }
+  .timeline-dot {
+    @apply -ml-[28px] size-[11px] shrink-0 rounded-full border-2 border-line-strong bg-paper sm:ml-0;
+  }
+  .timeline-marker[aria-pressed="true"] {
+    @apply text-ink;
+  }
+  .timeline-marker[aria-pressed="true"] .timeline-dot {
+    @apply border-accent bg-accent-soft;
+  }
+
+  .timeline-hint {
+    @apply bg-paper py-1 sm:px-2;
+  }
+  .timeline-log {
+    @apply bg-surface;
+  }
+}

@@ -1,9 +1,14 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../api/client";
-import { DEFAULT_FOLLOWUP, followupIso, type FollowupValue } from "../lib/followup";
+import { DEFAULT_FOLLOWUP } from "../lib/followup";
 import { MISSING_FIELD_LABELS, todayIso } from "../lib/utils";
 import type { Connection, ConnectionStatus, ConnectionUpdate } from "../types";
-import { FollowupPicker } from "./FollowupPicker";
+import {
+  FirstInteractionFields,
+  firstInteractionChanges,
+  initialFirstInteraction,
+  type FirstInteractionValue,
+} from "./FirstInteractionFields";
 import { StatusDot } from "./StatusBadge";
 import { Alert, Choice } from "./ui";
 
@@ -30,22 +35,25 @@ export function MissingInfoForm({ connection, submitLabel, onSaved, actions }: M
   const [noLinkedin, setNoLinkedin] = useState(false);
   const [company, setCompany] = useState("");
   const [noCompany, setNoCompany] = useState(false);
-  const [followup, setFollowup] = useState<FollowupValue>(DEFAULT_FOLLOWUP);
+  const [first, setFirst] = useState<FirstInteractionValue>(() => initialFirstInteraction(DEFAULT_FOLLOWUP));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const id = useId();
 
-  // Choosing "Connected" here also asks when, if we don't know yet.
-  const askDate =
-    missing.includes("connected_on") || (status === "connected" && !connection.connected_on);
+  // Becoming connected here asks about the first interaction and the follow-up.
+  const becomingConnected = status === "connected" && connection.status !== "connected";
+  const logging = becomingConnected && first.mode === "log";
+  const firstChanges = becomingConnected ? firstInteractionChanges(first) : {};
 
-  // Becoming connected here schedules the follow-up, so ask when.
-  const askFollowup = status === "connected" && !connection.next_followup_at;
-  const followupAt = askFollowup ? followupIso(followup) : undefined;
+  // Choosing "Connected" here also asks when, if we don't know yet. A logged
+  // interaction's date is used instead.
+  const askDate =
+    !logging && (missing.includes("connected_on") || (status === "connected" && !connection.connected_on));
 
   const changes: ConnectionUpdate = {};
   if (status) changes.status = status;
-  if (followupAt !== undefined) changes.next_followup_at = followupAt;
+  if (typeof firstChanges !== "string") Object.assign(changes, firstChanges);
+  if (logging) changes.connected_on = first.draft.day;
   if (askDate && connectedOn) changes.connected_on = connectedOn;
   if (notes.trim()) changes.notes_summary = notes.trim();
   if (linkedin.trim()) changes.linkedin_url = linkedin.trim();
@@ -57,8 +65,8 @@ export function MissingInfoForm({ connection, submitLabel, onSaved, actions }: M
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!hasChanges) return;
-    if (askFollowup && followupAt === undefined) {
-      setError("Pick a follow-up date.");
+    if (typeof firstChanges === "string") {
+      setError(firstChanges);
       return;
     }
     setSaving(true);
@@ -71,6 +79,28 @@ export function MissingInfoForm({ connection, submitLabel, onSaved, actions }: M
       setSaving(false);
     }
   };
+
+  const dateField = (
+    <div>
+      <label htmlFor={`${id}-date`} className="label">
+        {MISSING_FIELD_LABELS.connected_on}
+      </label>
+      <div className="mt-1.5 flex gap-2">
+        <input
+          id={`${id}-date`}
+          type="date"
+          value={connectedOn}
+          max={todayIso()}
+          onChange={(e) => setConnectedOn(e.target.value)}
+          className="input input-marked mt-0"
+        />
+        <button type="button" onClick={() => setConnectedOn(todayIso())} className="btn btn-secondary">
+          Today
+        </button>
+      </div>
+      <p className="hint">Roughly is fine.</p>
+    </div>
+  );
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
@@ -99,29 +129,13 @@ export function MissingInfoForm({ connection, submitLabel, onSaved, actions }: M
         />
       )}
 
-      {askDate && (
-        <div>
-          <label htmlFor={`${id}-date`} className="label">
-            {MISSING_FIELD_LABELS.connected_on}
-          </label>
-          <div className="mt-1.5 flex gap-2">
-            <input
-              id={`${id}-date`}
-              type="date"
-              value={connectedOn}
-              max={todayIso()}
-              onChange={(e) => setConnectedOn(e.target.value)}
-              className="input input-marked mt-0"
-            />
-            <button type="button" onClick={() => setConnectedOn(todayIso())} className="btn btn-secondary">
-              Today
-            </button>
-          </div>
-          <p className="hint">Roughly is fine. It starts the follow-up timer.</p>
+      {askDate && !becomingConnected && dateField}
+
+      {becomingConnected && (
+        <div className="rounded-2xl bg-sunken p-5">
+          <FirstInteractionFields value={first} onChange={setFirst} noInteraction={askDate && dateField} />
         </div>
       )}
-
-      {askFollowup && <FollowupPicker value={followup} onChange={setFollowup} />}
 
       {missing.includes("notes_summary") && (
         <div>
