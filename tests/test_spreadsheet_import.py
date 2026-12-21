@@ -302,3 +302,72 @@ def test_preview_rejects_bad_files(client, auth_headers, content, filename, mess
     response = _preview(client, auth_headers, content, filename)
     assert response.status_code == 400
     assert message in response.json()["detail"]
+
+
+def _xlsx(build) -> bytes:
+    workbook = Workbook()
+    build(workbook.active)
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def _with_dimension(content: bytes, ref: str) -> bytes:
+    """Rewrite the sheet's <dimension> so it claims a much larger grid."""
+    import re
+    import zipfile
+
+    src = zipfile.ZipFile(io.BytesIO(content))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
+        for item in src.infolist():
+            data = src.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                data = re.sub(rb'<dimension ref="[^"]*"', b'<dimension ref="' + ref.encode() + b'"', data)
+            dst.writestr(item, data)
+    return out.getvalue()
+
+
+# Each of these used to make the API build millions to billions of cells
+# before any limit applied (security audit 2026-12-21). They must now be
+# refused while the file is read.
+@pytest.mark.parametrize(
+    ("content", "filename", "message"),
+    [
+        (b"Name" + b",a" * 200_000 + b"\n" + b"Ada\n" * 1000, "sheet.csv", "more than 100 columns"),
+        (b"Name,Company\n" + b"\n" * 1_000_000 + b"Ada,X\n", "sheet.csv", "more than 20,000 lines"),
+        (b"Name,Company\n" + b"Ada,X\n" * 5000, "sheet.csv", "limit"),
+        (
+            _xlsx(lambda s: s.cell(row=1_000_000, column=1, value="x")),
+            "sheet.xlsx",
+            "more than 20,000 lines",
+        ),
+        (
+            _xlsx(lambda s: s.append(["Name", "Company"] + ["x"] * 150)),
+            "sheet.xlsx",
+            "more than 100 columns",
+        ),
+    ],
+    ids=["wide-csv", "blank-line-csv", "long-csv", "far-row-xlsx", "wide-xlsx"],
+)
+def test_preview_refuses_oversized_grids(client, auth_headers, content, filename, message):
+    response = _preview(client, auth_headers, content, filename)
+    assert response.status_code == 400
+    assert message in response.json()["detail"]
+
+
+def test_preview_ignores_claimed_xlsx_dimension(client, auth_headers):
+    content = _xlsx(lambda s: (s.append(["Name", "Company"]), s.append(["Ada Lovelace", "X"])))
+    response = _preview(client, auth_headers, _with_dimension(content, "A1:XFD1048576"), "sheet.xlsx")
+    assert response.status_code == 200
+    assert [r["company"] for r in response.json()["rows"]] == ["X"]
+
+
+def test_preview_refuses_xlsx_zip_bomb(client, auth_headers, monkeypatch):
+    from app.services import spreadsheet_import
+
+    monkeypatch.setattr(spreadsheet_import, "MAX_XLSX_UNCOMPRESSED_BYTES", 1000)
+    content = _xlsx(lambda s: s.append(["Name", "Company"]))
+    response = _preview(client, auth_headers, content, "sheet.xlsx")
+    assert response.status_code == 400
+    assert "too large once unpacked" in response.json()["detail"]
