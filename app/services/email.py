@@ -37,7 +37,10 @@ def send_email(to: str, message: EmailMessage, idempotency_key: str | None = Non
     before recording it.
     """
     if not email_configured():
-        logger.warning("RESEND_API_KEY not set; email to %s was NOT sent: %s\n%s", to, message.subject, message.text)
+        # %r keeps the body on one log line. The body holds user-chosen text
+        # (first_name); raw newlines would let a user write whole log records
+        # of their own, which Fluent Bit parses as JSON and alarms count.
+        logger.warning("RESEND_API_KEY not set; email to %s was NOT sent: %r %r", to, message.subject, message.text)
         return None
 
     headers = {"Authorization": f"Bearer {settings.resend_api_key}"}

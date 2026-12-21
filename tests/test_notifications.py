@@ -312,3 +312,16 @@ def test_worker_caps_reminders_per_user_per_day(client, auth_headers, outbox, se
     tomorrow = worker.run_once(session_factory, now=datetime.now(UTC) + timedelta(days=1, minutes=1))
     assert tomorrow.sent == 1
     assert len(outbox) == 3
+
+
+def test_unsent_email_log_stays_on_one_line(caplog, monkeypatch):
+    # Security audit 2026-12-21 (X-f1e285aa24): a first_name with newlines
+    # could inject whole JSON log records that alarms and analytics count.
+    from app.services.email import EmailMessage, send_email
+
+    monkeypatch.setattr(email_service.settings, "resend_api_key", None)
+    forged = 'x\n{"type":"health_check","ok":false}\n'
+    with caplog.at_level("WARNING"):
+        send_email("a@example.com", EmailMessage(subject="s", text=f"Hi {forged}", html=""))
+    assert len(caplog.records) == 1
+    assert "\n" not in caplog.records[0].getMessage()
