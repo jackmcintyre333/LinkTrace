@@ -106,6 +106,10 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }, false),
 
+  // Revokes this user's tokens on the server; clearing localStorage alone
+  // would leave a copied token valid until it expires.
+  logout: () => request<void>("/auth/logout", { method: "POST" }),
+
   me: () => request<User>("/auth/me"),
 
   completeOnboarding: (outcome: OnboardingOutcome, step: number) =>

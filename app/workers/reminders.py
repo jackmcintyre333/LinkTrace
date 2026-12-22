@@ -23,9 +23,9 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -48,6 +48,7 @@ class RunResult:
     sent: int = 0
     failed: int = 0
     skipped: int = 0
+    deferred: int = 0
 
 
 def _utc(dt: datetime) -> datetime:
@@ -129,7 +130,20 @@ def _claim_next(db: Session, seen: set[uuid.UUID]) -> ReminderNotification | Non
     return db.scalar(stmt)
 
 
-def _deliver(db: Session, row: ReminderNotification, now: datetime) -> NotificationStatus:
+def _sent_today(db: Session, user_id: uuid.UUID, now: datetime) -> int:
+    return db.scalar(
+        select(func.count())
+        .select_from(ReminderNotification)
+        .where(
+            ReminderNotification.user_id == user_id,
+            ReminderNotification.status == NotificationStatus.SENT.value,
+            ReminderNotification.sent_at > now - timedelta(days=1),
+        )
+    )
+
+
+def _deliver(db: Session, row: ReminderNotification, now: datetime) -> NotificationStatus | None:
+    """Send one reminder. None means deferred: the user hit the daily cap."""
     connection = db.get(Connection, row.connection_id)
     user = db.get(User, row.user_id)
     still_due = (
@@ -141,6 +155,12 @@ def _deliver(db: Session, row: ReminderNotification, now: datetime) -> Notificat
     if not still_due or user is None or not is_subscribed(user):
         row.status = NotificationStatus.SKIPPED.value
         return NotificationStatus.SKIPPED
+
+    # One user importing hundreds of overdue rows must not spend the shared
+    # email quota that other users' reminders depend on. Leave the row
+    # pending; a later run sends it once the window has room.
+    if _sent_today(db, user.id, now) >= settings.reminder_max_per_user_per_day:
+        return None
 
     row.attempts += 1
     try:
@@ -168,7 +188,9 @@ def send_pending(db: Session, now: datetime) -> RunResult:
         # Commit per email: a crash mid-run loses at most the one in flight,
         # and Resend's idempotency key covers that one.
         db.commit()
-        if outcome is NotificationStatus.SENT:
+        if outcome is None:
+            result.deferred += 1
+        elif outcome is NotificationStatus.SENT:
             result.sent += 1
         elif outcome is NotificationStatus.FAILED:
             result.failed += 1
@@ -190,11 +212,12 @@ def run_once(session_factory: sessionmaker, now: datetime | None = None) -> RunR
             result = RunResult()
     result.enqueued = enqueued
     logger.info(
-        "Reminder run: enqueued=%d sent=%d failed=%d skipped=%d",
+        "Reminder run: enqueued=%d sent=%d failed=%d skipped=%d deferred=%d",
         result.enqueued,
         result.sent,
         result.failed,
         result.skipped,
+        result.deferred,
     )
     return result
 

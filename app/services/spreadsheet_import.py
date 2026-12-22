@@ -9,7 +9,8 @@ the client sends back and creates them one by one.
 import csv
 import io
 import re
-from collections.abc import Callable
+import zipfile
+from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime
 from uuid import UUID
 
@@ -38,6 +39,19 @@ from app.services.reminder import add_months, day_time
 
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
 HEADER_SCAN_ROWS = 10
+# Limits applied while the file is read, before anything is padded or copied.
+# Without them a small upload can describe a huge grid: a header with a
+# million delimiters, or an .xlsx whose <dimension>/row numbers claim billions
+# of cells, which openpyxl would fill in with empty values.
+MAX_IMPORT_COLUMNS = 100
+# Non-empty rows kept: the header (possibly below a title block) plus the
+# data limit, plus one so split_header can still report "too many rows".
+MAX_READ_ROWS = MAX_IMPORT_ROWS + HEADER_SCAN_ROWS + 1
+# All lines read, blank ones included. Bounds the work a file of blank lines
+# (or an .xlsx with a far-off row number) can cause.
+MAX_SCANNED_ROWS = 20_000
+# Total uncompressed size of the .xlsx zip members, checked before parsing.
+MAX_XLSX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
 # Saved as "How you met"; other rows leave it for the user to fill in.
 FAMILY_SOURCE = "Family"
 # "Via" on the interaction each imported connected row gets.
@@ -81,19 +95,59 @@ def _read_csv(content: bytes) -> list[list[str]]:
         text = content.decode("cp1252", errors="replace")
     first_line = text.split("\n", 1)[0]
     delimiter = max((",", ";", "\t"), key=first_line.count)
-    return [[cell.strip() for cell in row] for row in csv.reader(io.StringIO(text), delimiter=delimiter)]
+    rows = ([cell.strip() for cell in row] for row in csv.reader(io.StringIO(text), delimiter=delimiter))
+    return _bounded_rows(rows)
 
 
 def _read_xlsx(content: bytes) -> list[list[str]]:
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            uncompressed = sum(info.file_size for info in archive.infolist())
+    except zipfile.BadZipFile as exc:
+        raise ImportFileError("Couldn't read this .xlsx file.") from exc
+    if uncompressed > MAX_XLSX_UNCOMPRESSED_BYTES:
+        raise ImportFileError("This .xlsx file is too large once unpacked.")
     try:
         workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
     except Exception as exc:  # openpyxl raises a grab bag of zip/xml/key errors
         raise ImportFileError("Couldn't read this .xlsx file.") from exc
     try:
         sheet = workbook.worksheets[0]
-        return [[_xlsx_cell_text(v) for v in row] for row in sheet.iter_rows(values_only=True)]
+        # Ignore the size the file claims (<dimension>) and give explicit
+        # bounds, so openpyxl never pads rows or fills gaps past them.
+        sheet.reset_dimensions()
+        rows = (
+            [_xlsx_cell_text(v) for v in row]
+            for row in sheet.iter_rows(max_row=MAX_SCANNED_ROWS + 1, max_col=MAX_IMPORT_COLUMNS + 1, values_only=True)
+        )
+        return _bounded_rows(rows)
     finally:
         workbook.close()
+
+
+def _bounded_rows(rows: Iterable[list[str]]) -> list[list[str]]:
+    """Collect rows while enforcing the read limits; trailing empty cells are dropped."""
+    out: list[list[str]] = []
+    kept = 0
+    for scanned, cells in enumerate(rows, start=1):
+        if scanned > MAX_SCANNED_ROWS:
+            raise ImportFileError(f"The sheet has more than {MAX_SCANNED_ROWS:,} lines.")
+        while cells and not cells[-1]:
+            cells.pop()
+        if len(cells) > MAX_IMPORT_COLUMNS:
+            raise ImportFileError(f"The sheet has more than {MAX_IMPORT_COLUMNS} columns.")
+        if cells:
+            kept += 1
+            if kept > MAX_READ_ROWS:
+                raise ImportFileError(
+                    f"The sheet has more than {MAX_IMPORT_ROWS:,} rows; that is the limit per import."
+                )
+        # Blank rows stay (as one shared empty list) so sheet row numbers line up.
+        out.append(cells if cells else _EMPTY_ROW)
+    return out
+
+
+_EMPTY_ROW: list[str] = []
 
 
 def _xlsx_cell_text(value: object) -> str:

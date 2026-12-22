@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     email_confirm_token_hours: int = 48
     reminder_worker_interval_seconds: int = 900
     reminder_max_attempts: int = 5
+    # Reminder emails one user can get per rolling 24 hours. Extra due
+    # reminders stay queued for a later run, so they are delayed, not lost.
+    reminder_max_per_user_per_day: int = 25
     # Optional. Without it, rate limiting and the enrichment cache are off.
     redis_url: str | None = None
 

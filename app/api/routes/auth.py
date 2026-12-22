@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import analytics
 from app.api.deps import CurrentUser, DbSession
-from app.api.rate_limit import limit_login
+from app.api.rate_limit import limit_login, limit_register
 from app.auth.jwt import create_access_token
 from app.schemas.auth import OnboardingUpdate, TokenResponse, UserLogin, UserRegister, UserResponse
 from app.services import user as user_service
@@ -13,7 +13,12 @@ from app.services import user as user_service
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit_register)],
+)
 def register(payload: UserRegister, db: DbSession) -> UserResponse:
     if user_service.get_user_by_email(db, payload.email.lower()):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
@@ -34,9 +39,16 @@ def login(payload: UserLogin, db: DbSession) -> TokenResponse:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
         )
-    token = create_access_token(user.id)
+    token = create_access_token(user.id, user.token_version)
     analytics.emit("user_logged_in", user_id=user.id)
     return TokenResponse(access_token=token)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(current_user: CurrentUser, db: DbSession) -> None:
+    """End every session of this user: tokens issued before now stop working."""
+    current_user.token_version += 1
+    db.commit()
 
 
 @router.get("/me", response_model=UserResponse)

@@ -292,3 +292,36 @@ def test_sent_reminder_emits_business_event(client, auth_headers, outbox, sessio
 
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines() if '"business_event"' in line]
     assert [e["event"] for e in events] == ["reminder_sent"]
+
+
+def test_worker_caps_reminders_per_user_per_day(client, auth_headers, outbox, session_factory, monkeypatch):
+    # Security audit 2026-12-21 (X-1ae767a31a): one user could make the worker
+    # send ~1000 emails per import and burn the shared provider quota.
+    monkeypatch.setattr(worker.settings, "reminder_max_per_user_per_day", 2)
+    _subscribe_and_confirm(client, auth_headers, outbox)
+    _backdate_confirmation(session_factory, datetime.now(UTC) - timedelta(days=30))
+    for i in range(3):
+        _due_connection(client, auth_headers, datetime.now(UTC) - timedelta(hours=1), email=f"ada{i}@example.com")
+
+    first = worker.run_once(session_factory)
+    assert (first.enqueued, first.sent, first.deferred) == (3, 2, 1)
+    assert len(outbox) == 2
+
+    # Still capped later the same day; the third goes out after the window.
+    assert worker.run_once(session_factory).sent == 0
+    tomorrow = worker.run_once(session_factory, now=datetime.now(UTC) + timedelta(days=1, minutes=1))
+    assert tomorrow.sent == 1
+    assert len(outbox) == 3
+
+
+def test_unsent_email_log_stays_on_one_line(caplog, monkeypatch):
+    # Security audit 2026-12-21 (X-f1e285aa24): a first_name with newlines
+    # could inject whole JSON log records that alarms and analytics count.
+    from app.services.email import EmailMessage, send_email
+
+    monkeypatch.setattr(email_service.settings, "resend_api_key", None)
+    forged = 'x\n{"type":"health_check","ok":false}\n'
+    with caplog.at_level("WARNING"):
+        send_email("a@example.com", EmailMessage(subject="s", text=f"Hi {forged}", html=""))
+    assert len(caplog.records) == 1
+    assert "\n" not in caplog.records[0].getMessage()

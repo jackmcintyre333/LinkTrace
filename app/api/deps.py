@@ -43,27 +43,27 @@ def get_db() -> Generator[Session, None, None]:
 DbSession = Annotated[Session, Depends(get_db)]
 
 
-def get_current_user_id(
+def get_current_user(
+    db: DbSession,
     credentials: HTTPAuthorizationCredentials = Depends(security),
-) -> UUID:
-    user_id = decode_access_token(credentials.credentials)
-    if user_id is None:
+) -> User:
+    claims = decode_access_token(credentials.credentials)
+    user = db.scalar(select(User).where(User.id == claims[0])) if claims else None
+    # A token older than the user's token_version was revoked by a logout.
+    if claims is None or user is None or claims[1] != user.token_version:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return user_id
-
-
-CurrentUserId = Annotated[UUID, Depends(get_current_user_id)]
-
-
-def get_current_user(user_id: CurrentUserId, db: DbSession) -> User:
-    user = db.scalar(select(User).where(User.id == user_id))
-    if user is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
     return user
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def get_current_user_id(user: CurrentUser) -> UUID:
+    return user.id
+
+
+CurrentUserId = Annotated[UUID, Depends(get_current_user_id)]

@@ -8,13 +8,17 @@ from app.config import settings
 ALGORITHM = "HS256"
 
 
-def create_access_token(subject: UUID) -> str:
+def create_access_token(subject: UUID, version: int = 0) -> str:
     expire = datetime.now(UTC) + timedelta(minutes=settings.access_token_expire_minutes)
-    payload = {"sub": str(subject), "exp": expire}
+    payload = {"sub": str(subject), "exp": expire, "ver": version}
     return jwt.encode(payload, settings.secret_key, algorithm=ALGORITHM)
 
 
-def decode_access_token(token: str) -> UUID | None:
+def decode_access_token(token: str) -> tuple[UUID, int] | None:
+    """Return (user id, token version), or None for an invalid token.
+
+    Tokens issued before versions existed have no "ver" and count as 0.
+    """
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=[ALGORITHM])
         # Purpose tokens (email links) share the signing key, so they must
@@ -22,9 +26,10 @@ def decode_access_token(token: str) -> UUID | None:
         if payload.get("purpose") is not None:
             return None
         sub = payload.get("sub")
-        if sub is None:
+        version = payload.get("ver", 0)
+        if sub is None or not isinstance(version, int):
             return None
-        return UUID(sub)
+        return UUID(sub), version
     except (JWTError, ValueError):
         return None
 
