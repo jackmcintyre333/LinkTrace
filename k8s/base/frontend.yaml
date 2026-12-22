@@ -19,8 +19,9 @@ spec:
         - name: frontend
           image: linktrace-frontend
           ports:
+            # Non-root nginx can't bind 80; the Service still exposes 80.
             - name: http
-              containerPort: 80
+              containerPort: 8080
           readinessProbe:
             httpGet:
               path: /
@@ -31,6 +32,13 @@ spec:
               path: /
               port: http
             periodSeconds: 20
+          # The image already runs as uid 65532; this makes the cluster refuse
+          # to start it as root if that ever changes.
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
           resources:
             requests:
               cpu: 50m

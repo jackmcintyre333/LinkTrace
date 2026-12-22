@@ -115,17 +115,14 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_URL: /api
+    # nginx runs as non-root in a distroless image, so it listens on 8080.
+    # No healthcheck: the image has no shell or wget, and nothing here waits
+    # on it (Kubernetes uses HTTP probes instead).
     ports:
-      - "5173:80"
+      - "5173:8080"
     depends_on:
       api:
         condition: service_started
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ || exit 1"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-      start_period: 5s
 
   test:
     build:

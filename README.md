@@ -267,7 +267,7 @@ Services:
 | `db` | Postgres 16 |
 | `redis` | Redis 7 for rate limits and the enrichment cache; in memory only, no host port (see [Redis](#redis)) |
 | `api` | FastAPI app (runs migrations on startup) |
-| `frontend` | React app (nginx on port 5173 → container port 80) |
+| `frontend` | React app (nginx on port 5173 → container port 8080) |
 | `reminder-worker` | Sends follow-up reminder emails every 15 minutes (see [Reminder emails](#reminder-emails)) |
 | `adminer` | Database browser on port 8080 (profile `tools`) |
 
@@ -300,6 +300,34 @@ docker compose ps
 docker ps
 docker images
 ```
+
+### Debugging the distroless images
+
+The production images have no shell, package manager or curl/wget, and run as
+non-root (uid 65532). The api image is `gcr.io/distroless/python3-debian13`
+with the app's venv on top; the frontend is `cgr.dev/chainguard/nginx`, which
+listens on **8080** (not 80). `docker compose exec api sh` and
+`kubectl exec ... -- sh` therefore fail. Instead:
+
+```sh
+# Python and nginx are there, so many checks need no shell
+docker compose exec api python -c "import app.main"
+docker compose exec frontend nginx -T              # dump the nginx config
+
+# Kubernetes: attach a throwaway busybox that shares the api's process namespace
+# (debug needs a pod name, not deploy/api)
+pod=$(kubectl -n linktrace get pod -l app.kubernetes.io/name=api -o name | head -1)
+kubectl -n linktrace debug -it "$pod" --image=busybox:1.37 --target=api --profile=general -- sh
+#   the app's files are then under /proc/1/root/app
+
+# The same bases with a busybox shell (:debug variants)
+docker run --rm -it --entrypoint sh gcr.io/distroless/python3-debian13:debug-nonroot
+docker run --rm -it --entrypoint sh cgr.dev/chainguard/nginx:latest-dev
+```
+
+For a one-off command in the api image, override the entrypoint with `python`
+(`docker run --rm --entrypoint python linktrace-api:dev -c "..."`), as the
+reminder worker does. pip is not in the image.
 
 ## Run on Kubernetes (local k3s via k3d)
 
@@ -371,13 +399,16 @@ kubeconform.
 
 ### 1. Build and test (`docker-build-and-test`)
 
-1. Builds the API, frontend (includes the `npm run build` production build) and test images
+1. Builds the API, frontend (includes the `npm run build` production build) and test images,
+   and scans the API and frontend images with Trivy (results in **Security → Code scanning**)
 2. Creates a k3d cluster and deploys `k8s/overlays/local`, the same manifests
    used locally (`SKIP_BUILD=1 bash scripts/k8s_local.sh up`)
 3. Checks the ingress serves the frontend and proxies `/api/health`
 4. Runs `pytest` and `scripts/smoke_test.py` as pods in the cluster
    (`bash scripts/k8s_local.sh test`); on failure, dumps pod status and logs
-5. **Only if everything passed**, pushes the images to GitHub Container Registry:
+5. Runs a ZAP baseline scan against the ingress (report in the job summary)
+   and, on pull requests, fails on fixable high/critical image vulnerabilities
+6. **Only if everything passed**, pushes the images to GitHub Container Registry:
    - `ghcr.io/<owner>/linktrace-api`
    - `ghcr.io/<owner>/linktrace-frontend`
 
@@ -459,6 +490,13 @@ at `?ref=vX.Y.Z` and both images by digest. **Merging that PR is the deploy**;
 Argo CD syncs it. Reverting it rolls back. It needs the `GITOPS_PR_TOKEN`
 secret (a fine-grained token with Contents and Pull requests write on
 `linktrace-gitops` only). Details: [docs/deployment.md](docs/deployment.md).
+
+### Security scanning (`security.yml`)
+
+A separate workflow runs CodeQL, dependency review and a Trivy scan of the repo
+on pull requests and `main`, and nightly also scans the images production runs
+and runs a full ZAP scan against a throwaway cluster. What runs where, what
+blocks a merge, and how to triage findings: [SECURITY.md](SECURITY.md).
 
 Product analytics come from JSON events the app logs; see
 [docs/analytics-events.md](docs/analytics-events.md).

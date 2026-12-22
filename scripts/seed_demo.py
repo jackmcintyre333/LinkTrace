@@ -15,8 +15,11 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+# No __file__ when piped into `python -` (CI does that in the api container,
+# where the working directory /app is already on sys.path).
+if "__file__" in globals():
+    ROOT = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(ROOT))
 
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker

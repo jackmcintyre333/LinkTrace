@@ -48,13 +48,13 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
 
       - name: Python (ruff)
         run: |
           pip install ruff==0.14.0
-          ruff check app tests scripts alembic
-          ruff format --check app tests scripts alembic
+          ruff check app tests scripts alembic docker
+          ruff format --check app tests scripts alembic docker
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -102,7 +102,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
           cache: pip
           cache-dependency-path: requirements.txt
 
@@ -176,6 +176,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      security-events: write # Trivy image results -> code scanning
     concurrency:
       group: build-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -279,6 +280,32 @@ jobs:
             -t "${FRONTEND_IMAGE}:${IMAGE_TAG}" -t linktrace-frontend:dev frontend
           docker build --target test -t linktrace-api-test:dev .
 
+      # Every finding goes to the Security tab; the gate before the push
+      # decides what blocks. See SECURITY.md.
+      - name: Scan images (Trivy)
+        run: |
+          for app in api frontend; do
+            bash .github/scripts/trivy.sh image \
+              --ignorefile .trivyignore.yaml \
+              --format sarif --output "trivy-image-${app}.sarif" \
+              "linktrace-${app}:dev"
+          done
+
+      # A fork's pull request gets a read-only token, so it can't upload.
+      - name: Upload api image results
+        if: ${{ !cancelled() && !github.event.pull_request.head.repo.fork && hashFiles('trivy-image-api.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-image-api.sarif
+          category: trivy-image-api
+
+      - name: Upload frontend image results
+        if: ${{ !cancelled() && !github.event.pull_request.head.repo.fork && hashFiles('trivy-image-frontend.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-image-frontend.sarif
+          category: trivy-image-frontend
+
       - name: Start k3d cluster and deploy
         run: SKIP_BUILD=1 bash scripts/k8s_local.sh up
 
@@ -298,6 +325,42 @@ jobs:
       # pytest already ran in backend-test; only the smoke test needs the cluster.
       - name: Run smoke test in the cluster
         run: SKIP_BUILD=1 SKIP_PYTEST=1 bash scripts/k8s_local.sh test
+
+      # Passive checks only (headers, cookies, info leaks), a couple of
+      # minutes. -I: warnings don't fail; rules set to FAIL in .zap/rules.tsv
+      # do. The nightly scan in security.yml owns the GitHub issue, so this
+      # one only writes the job summary and an artifact. -c is passed by hand:
+      # the action forwards rules_file_name only when it has an IGNORE line.
+      - name: ZAP baseline scan
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: http://localhost:8080/
+          rules_file_name: .zap/rules.tsv
+          cmd_options: -c .zap/rules.tsv -I
+          fail_action: true
+          allow_issue_writing: false
+          artifact_name: zap-baseline
+
+      - name: ZAP summary
+        if: ${{ !cancelled() && hashFiles('report_md.md') != '' }}
+        run: cat report_md.md >> "$GITHUB_STEP_SUMMARY"
+
+      # Pull requests only: on main a new CVE in a base image must not hold
+      # back the release that might fix something else.
+      - name: Fail on fixable high or critical vulnerabilities
+        if: github.event_name == 'pull_request'
+        run: |
+          status=0
+          for app in api frontend; do
+            echo "== linktrace-${app}"
+            bash .github/scripts/trivy.sh image \
+              --scanners vuln \
+              --severity HIGH,CRITICAL --ignore-unfixed \
+              --ignorefile .trivyignore.yaml \
+              --exit-code 1 \
+              "linktrace-${app}:dev" || status=1
+          done
+          exit "$status"
 
       - name: Cluster diagnostics
         if: failure()
@@ -390,7 +453,8 @@ jobs:
         run: |
           docker run --rm --entrypoint python "${API_IMAGE}:${IMAGE_TAG}-arm64" -c "import app.main"
           # nginx -t resolves the "api" upstream, which only exists in the cluster.
-          docker run --rm --add-host api:127.0.0.1 "${FRONTEND_IMAGE}:${IMAGE_TAG}-arm64" nginx -t
+          # The image's entrypoint is nginx itself, so pass only the flag.
+          docker run --rm --add-host api:127.0.0.1 "${FRONTEND_IMAGE}:${IMAGE_TAG}-arm64" -t
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
@@ -705,12 +769,10 @@ jobs:
           kubectl -n linktrace logs deploy/frontend --tail=200
           exit 1
 
-      # The production image doesn't ship scripts/, so stream the seed script in.
+      # The production image doesn't ship scripts/ and has no shell (or tar,
+      # so no kubectl cp), so pipe the seed script into python's stdin.
       - name: Seed demo data
-        run: |
-          kubectl -n linktrace exec -i deploy/api -- \
-            sh -c 'mkdir -p scripts && cat > scripts/seed_demo.py' < scripts/seed_demo.py
-          kubectl -n linktrace exec deploy/api -- python scripts/seed_demo.py
+        run: kubectl -n linktrace exec -i deploy/api -- python - < scripts/seed_demo.py
 
       - name: Connect the demo tunnel
         id: tunnel
