@@ -84,10 +84,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # No vuln scanner here: Dependabot already alerts on the lockfiles (and
+      # opens the fix PR), so uploading Trivy's copy only duplicated alerts.
+      # The gate below still blocks PRs on fixable high/critical vulns.
       - name: Scan
         run: >-
           bash .github/scripts/trivy.sh fs
-          --scanners vuln,misconfig,secret
+          --scanners misconfig,secret
           --ignorefile .trivyignore.yaml
           --format sarif --output trivy-repo.sarif
           .
@@ -147,37 +150,41 @@ jobs:
           echo "IMAGE_REF=${name}@${digest}" >> "$GITHUB_ENV"
           echo "Production runs ${name}:${tag} (${digest})" >> "$GITHUB_STEP_SUMMARY"
 
-      # The node is Graviton, so scan the arm64 image.
-      - name: Scan
+      # The node is Graviton, so pull the arm64 image. It is retagged with
+      # the name ci.yml's image scan uses, and uploaded under the same
+      # category, so main's scan and this one update one set of alerts
+      # instead of keeping two copies of every image finding.
+      - name: Pull the image
         env:
-          TRIVY_USERNAME: ${{ github.actor }}
-          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull --platform linux/arm64 "$IMAGE_REF"
+          docker tag "$IMAGE_REF" "linktrace-${APP}:dev"
+          docker logout ghcr.io
+
+      - name: Scan
         run: >-
           bash .github/scripts/trivy.sh image
-          --platform linux/arm64
           --ignorefile .trivyignore.yaml
-          --format sarif --output "trivy-production-${APP}.sarif"
-          "$IMAGE_REF"
+          --format sarif --output "trivy-image-${APP}.sarif"
+          "linktrace-${APP}:dev"
 
       - name: Upload to code scanning
         if: ${{ !cancelled() }}
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          sarif_file: trivy-production-${{ matrix.app }}.sarif
-          category: trivy-production-${{ matrix.app }}
+          sarif_file: trivy-image-${{ matrix.app }}.sarif
+          category: trivy-image-${{ matrix.app }}
 
       - name: Fail on fixable high or critical vulnerabilities
-        env:
-          TRIVY_USERNAME: ${{ github.actor }}
-          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: >-
           bash .github/scripts/trivy.sh image
-          --platform linux/arm64
           --scanners vuln
           --severity HIGH,CRITICAL --ignore-unfixed
           --ignorefile .trivyignore.yaml
           --exit-code 1
-          "$IMAGE_REF"
+          "linktrace-${APP}:dev"
 
   # Full ZAP scans of a throwaway k3d copy of the stack, built from main.
   # Never pointed at production: the active scan sends attack traffic.
