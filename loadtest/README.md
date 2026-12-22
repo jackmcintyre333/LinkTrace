@@ -219,10 +219,10 @@ if the budget alarm fires. GitHub runner minutes are free on a public repo.
 
 ### IAM for CI
 
-Add to linktrace-infra `bootstrap/` (e.g. a new `loadtest.tf`, in the style
-of `roles.tf`) and apply it yourself. Check the OIDC subject: it assumes the
-app repo uses the same ID-based subject format as linktrace-infra. Find the
-repo ID with `gh api repos/jackmcintyre333/LinkTrace --jq .id`.
+This lives in linktrace-infra as `bootstrap/loadtest.tf` (applied by hand
+like the rest of `bootstrap/`; first applied 2026-12-22). The CI role is
+`arn:aws:iam::831665361266:role/linktrace-ci-loadtest`. Change it there, not
+here; the copy below is for reading alongside the workflow.
 
 ```hcl
 # variables.tf
