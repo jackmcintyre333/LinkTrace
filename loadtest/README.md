@@ -146,6 +146,380 @@ bash loadtest/clone/down.sh          # --purge also deletes its IAM role
 Then undo the Cloudflare changes from step 3. Results stay in
 `loadtest/results/`, which git ignores; keep or archive the folder.
 
+## Run it from CI
+
+`.github/workflows/chaos-and-load.yml` runs the same session on a GitHub
+runner: `UP=1 DOWN=1 bash loadtest/suite.sh <profiles>`, then
+`clone/down.sh` again whatever happened. AWS access is through OIDC (no
+stored keys), and only one run happens at a time. It never touches prod: the
+replica is the only instance it can start, stop or run commands on.
+
+### One-time setup
+
+1. **AWS roles** (in linktrace-infra, applied by you with admin credentials;
+   see [the Terraform below](#iam-for-ci)). This adds the CI role
+   `linktrace-ci-loadtest`, and creates the replica's instance role
+   `linktrace-loadtest-clone` up front, with the workload permissions
+   boundary, so CI needs no IAM write access. If you already ran `up.sh`
+   by hand, that role exists without the boundary: run
+   `bash loadtest/clone/down.sh --purge` before applying (or
+   `terraform import` it). After that, don't use `--purge`.
+2. **GitHub environment**: Settings → Environments → New environment
+   `loadtest`. Limit its deployment branches to `main` and `chaos-and-load`
+   (the role trusts any run in this environment). Add the environment
+   variable `LOADTEST_ROLE_ARN` =
+   `arn:aws:iam::831665361266:role/linktrace-ci-loadtest`. A required
+   reviewer is optional: it makes every run wait for an approval.
+3. **Turn it on**: Settings → Secrets and variables → Actions → Variables →
+   New repository variable `ENABLE_CHAOS_AND_LOAD_TEST` = `true`. With any
+   other value (or none) every run shows a single skipped `disabled` job
+   and starts nothing.
+4. **Cloudflare**: the runner's IP changes every run, so the "skip" rule
+   from step 3 can't match an IP. While you use CI runs, match the host
+   instead: `http.host eq "demo.linktrace.org"` (Access still guards it),
+   and keep Bot Fight Mode off.
+
+### Running it
+
+Actions → *Chaos and load test* → Run workflow. Pick the branch, the
+`profiles` (default `smoke load stress spike`) and tick `chaos` to add the
+fault run. It also runs on Mondays at 06:00 UTC with the defaults.
+GitHub only shows *Run workflow*, and only fires the schedule, once the
+workflow file is on the default branch; until then, dispatch it through
+the API (`gh workflow run chaos-and-load.yml --ref chaos-and-load`).
+
+The run stops before starting anything if `LOADTEST_ROLE_ARN` is missing, a
+CI preview is live on demo.linktrace.org (they share the demo tunnel), or a
+replica is already running (one you started by hand: it's yours, so CI
+won't use or terminate it). The replica clones the branch the workflow runs
+from, and its TTL is set past the job's timeout, so it ends even if every
+teardown fails. Timeouts: 175 minutes for the suite and 200 for the job,
+or 330 and 355 when `soak` is in the list.
+
+### Results
+
+- **Job summary**: one row per profile from `history.csv`: peak users and
+  throughput, capacity within SLO, p95, availability, thresholds and the
+  replica-traffic check.
+- **`loadtest-results` artifact** (30 days): the whole `results/` folder,
+  without the replica's kubeconfig. Unzip and open `index.html`.
+- **`loadtest-history` artifact** (90 days): `history.csv`. Each run
+  downloads the newest one before it starts, so the run-over-run
+  comparison keeps working. If 90 days pass without a run, history starts
+  again.
+
+### Cost
+
+Each run is one t4g.small for as long as the run lasts: about $0.02/h, plus
+up to about $0.07/h of CPU-credit surplus at full load. The defaults take
+about 1.5 h (under $0.15); `chaos` adds about 40 minutes and `soak` 2 h.
+The weekly schedule comes to well under $1/month, but prod already uses
+about $19 of the $20/month budget: turn the schedule off (or the variable)
+if the budget alarm fires. GitHub runner minutes are free on a public repo.
+
+### IAM for CI
+
+Add to linktrace-infra `bootstrap/` (e.g. a new `loadtest.tf`, in the style
+of `roles.tf`) and apply it yourself. Check the OIDC subject: it assumes the
+app repo uses the same ID-based subject format as linktrace-infra. Find the
+repo ID with `gh api repos/jackmcintyre333/LinkTrace --jq .id`.
+
+```hcl
+# variables.tf
+variable "app_repo" {
+  description = "App repository whose load-test workflow may assume linktrace-ci-loadtest."
+  type        = string
+  default     = "LinkTrace"
+}
+
+variable "app_repo_id" {
+  description = "Numeric ID of app_repo; GitHub puts it in the OIDC subject."
+  type        = string
+}
+
+# loadtest.tf
+############################################################################
+# Load and chaos tests (LinkTrace repo, .github/workflows/chaos-and-load.yml).
+# The CI role may only launch, command and terminate instances tagged
+# linktrace-loadtest-clone, and read the demo Access token. The replica's
+# own role is created here, bounded, so CI never needs IAM write access.
+############################################################################
+locals {
+  app_repo_sub   = "repo:${var.github_owner}@${var.github_owner_id}/${var.app_repo}@${var.app_repo_id}"
+  loadtest_clone = "linktrace-loadtest-clone"
+  ec2_arn        = "arn:${local.partition}:ec2:${var.region}:${var.account_id}"
+  ssm_arn        = "arn:${local.partition}:ssm:${var.region}:${var.account_id}"
+}
+
+# The replica's instance role: Session Manager plus the demo tunnel token,
+# nothing from prod. Same as loadtest/clone/up.sh would create, plus the
+# workload boundary.
+data "aws_iam_policy_document" "loadtest_clone_trust" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["ec2.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "loadtest_clone" {
+  name                 = local.loadtest_clone
+  description          = "LinkTrace load-test clone (loadtest/clone)"
+  assume_role_policy   = data.aws_iam_policy_document.loadtest_clone_trust.json
+  permissions_boundary = aws_iam_policy.workload_boundary.arn
+}
+
+resource "aws_iam_role_policy_attachment" "loadtest_clone_ssm" {
+  role       = aws_iam_role.loadtest_clone.name
+  policy_arn = "arn:${local.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_role_policy" "loadtest_clone_demo_token" {
+  name = "demo-tunnel-token"
+  role = aws_iam_role.loadtest_clone.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "ssm:GetParameter"
+      Resource = "${local.ssm_arn}:parameter/linktrace/prod/cloudflare/demo_tunnel_token"
+    }]
+  })
+}
+
+resource "aws_iam_instance_profile" "loadtest_clone" {
+  name = local.loadtest_clone
+  role = aws_iam_role.loadtest_clone.name
+}
+
+# CI role, bound to the "loadtest" GitHub environment of the app repo.
+data "aws_iam_policy_document" "loadtest_trust" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = ["${local.app_repo_sub}:environment:loadtest"]
+    }
+  }
+}
+
+resource "aws_iam_role" "loadtest" {
+  name                 = "linktrace-ci-loadtest"
+  description          = "GitHub Actions load and chaos tests for LinkTrace (replica only, loadtest environment)."
+  assume_role_policy   = data.aws_iam_policy_document.loadtest_trust.json
+  max_session_duration = 21600 # a soak run takes up to 6 h
+}
+
+data "aws_iam_policy_document" "loadtest" {
+  statement {
+    sid    = "Read"
+    effect = "Allow"
+    actions = [
+      "ec2:DescribeInstances",
+      "ec2:DescribeSubnets",
+      "ec2:DescribeSecurityGroups",
+      "ec2:DescribeInstanceCreditSpecifications",
+      "cloudwatch:GetMetricStatistics",
+      "ssm:GetCommandInvocation",
+    ]
+    resources = ["*"]
+  }
+
+  # Launch only a t4g.small tagged as the replica.
+  statement {
+    sid       = "LaunchReplicaInstance"
+    effect    = "Allow"
+    actions   = ["ec2:RunInstances"]
+    resources = ["${local.ec2_arn}:instance/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/Name"
+      values   = [local.loadtest_clone]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "ec2:InstanceType"
+      values   = ["t4g.small"]
+    }
+  }
+
+  statement {
+    sid       = "LaunchReplicaVolume"
+    effect    = "Allow"
+    actions   = ["ec2:RunInstances"]
+    resources = ["${local.ec2_arn}:volume/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/Name"
+      values   = [local.loadtest_clone]
+    }
+  }
+
+  statement {
+    sid     = "LaunchInputs"
+    effect  = "Allow"
+    actions = ["ec2:RunInstances"]
+    resources = [
+      "arn:${local.partition}:ec2:${var.region}::image/*",
+      "${local.ec2_arn}:subnet/*",
+      "${local.ec2_arn}:security-group/*",
+      "${local.ec2_arn}:network-interface/*",
+    ]
+  }
+
+  statement {
+    sid       = "TagOnLaunch"
+    effect    = "Allow"
+    actions   = ["ec2:CreateTags"]
+    resources = ["${local.ec2_arn}:instance/*", "${local.ec2_arn}:volume/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ec2:CreateAction"
+      values   = ["RunInstances"]
+    }
+  }
+
+  statement {
+    sid       = "TerminateReplicaOnly"
+    effect    = "Allow"
+    actions   = ["ec2:TerminateInstances"]
+    resources = ["${local.ec2_arn}:instance/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ec2:ResourceTag/Name"
+      values   = [local.loadtest_clone]
+    }
+  }
+
+  statement {
+    sid       = "PassReplicaRole"
+    effect    = "Allow"
+    actions   = ["iam:PassRole"]
+    resources = [aws_iam_role.loadtest_clone.arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ec2.amazonaws.com"]
+    }
+  }
+
+  # up.sh checks the role exists before launching.
+  statement {
+    sid       = "ReadReplicaRole"
+    effect    = "Allow"
+    actions   = ["iam:GetRole"]
+    resources = [aws_iam_role.loadtest_clone.arn]
+  }
+
+  # Commands and the kube API port forward: on the replica only.
+  statement {
+    sid       = "ReplicaInstanceOnly"
+    effect    = "Allow"
+    actions   = ["ssm:SendCommand", "ssm:StartSession"]
+    resources = ["${local.ec2_arn}:instance/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ssm:resourceTag/Name"
+      values   = [local.loadtest_clone]
+    }
+  }
+
+  statement {
+    sid       = "RunShellScript"
+    effect    = "Allow"
+    actions   = ["ssm:SendCommand"]
+    resources = ["arn:${local.partition}:ssm:${var.region}::document/AWS-RunShellScript"]
+  }
+
+  statement {
+    sid       = "PortForward"
+    effect    = "Allow"
+    actions   = ["ssm:StartSession"]
+    resources = ["arn:${local.partition}:ssm:${var.region}::document/AWS-StartPortForwardingSession"]
+  }
+
+  # Session IDs start with the role session name (loadtest-<run id>).
+  statement {
+    sid       = "OwnSessions"
+    effect    = "Allow"
+    actions   = ["ssm:TerminateSession", "ssm:ResumeSession"]
+    resources = ["${local.ssm_arn}:session/loadtest-*"]
+  }
+
+  statement {
+    sid     = "Parameters"
+    effect  = "Allow"
+    actions = ["ssm:GetParameter"]
+    resources = [
+      "${local.ssm_arn}:parameter/linktrace/prod/cloudflare/demo_access_client_id",
+      "${local.ssm_arn}:parameter/linktrace/prod/cloudflare/demo_access_client_secret",
+      "arn:${local.partition}:ssm:${var.region}::parameter/aws/service/ami-amazon-linux-latest/*",
+    ]
+  }
+
+  statement {
+    sid       = "DecryptViaSsm"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["ssm.${var.region}.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "loadtest" {
+  name   = "linktrace-ci-loadtest"
+  role   = aws_iam_role.loadtest.id
+  policy = data.aws_iam_policy_document.loadtest.json
+}
+
+# The same explicit denies as the apply role: no big instances or volumes,
+# no touching the CI roles, the boundary or the OIDC provider.
+resource "aws_iam_role_policy_attachment" "loadtest_cost_ceiling" {
+  role       = aws_iam_role.loadtest.name
+  policy_arn = aws_iam_policy.cost_ceiling.arn
+}
+
+# outputs.tf
+output "loadtest_role_arn" {
+  value = aws_iam_role.loadtest.arn
+}
+```
+
+The workload boundary goes on the replica's role, not on
+`linktrace-ci-loadtest`: it denies `iam:*` and allows no `ec2:RunInstances`,
+`ec2:TerminateInstances` or `cloudwatch:GetMetricStatistics`, so the CI role
+couldn't work under it. Like the other `linktrace-ci-*` roles, the CI role
+is guarded by its narrow policy and the cost-ceiling denies instead.
+
 ## Reading a report
 
 Open `results/index.html` for every run, or a run's `report.html`:
@@ -247,3 +621,5 @@ little headroom under the $20 cap, so don't let the replica outlive its session.
   accounts as a Job with the api's image. `up.sh` runs it on the replica.
 - `clone/`: `up.sh` / `down.sh`, the boot script, and the overlay over prod.
 - `chaos/`: Chaos Mesh install, experiments, `run.sh`.
+- `../.github/workflows/chaos-and-load.yml`: runs the suite from CI
+  ("Run it from CI").
