@@ -1,0 +1,76 @@
+# The prod clone: the live prod overlay from linktrace-gitops main (same
+# images, digests, Postgres and Redis settings, resource limits, HPA and
+# network policies), minus what only works on the real node:
+#   - ExternalSecrets: no External Secrets Operator here. user-data.sh makes
+#     plain Secrets with the same names and keys, from throwaway values.
+#   - backup, restore-test and health-check CronJobs: they need S3/SNS.
+#   - the prod cloudflared Deployment: the clone serves demo.linktrace.org
+#     through the demo tunnel, whose remotely managed route is
+#     http://localhost:8080. A cloudflared sidecar in the frontend pod
+#     reaches nginx on exactly that address.
+# Build it with: kubectl kustomize loadtest/clone/overlay
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: linktrace
+resources:
+  - https://github.com/jackmcintyre333/linktrace-gitops//apps/linktrace/overlays/prod?ref=main
+  - ballast.yaml
+configMapGenerator:
+  - name: api-config
+    behavior: merge
+    literals:
+      - APP_BASE_URL=https://demo.linktrace.org
+      - CORS_ORIGINS=https://demo.linktrace.org
+patches:
+  - patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata: {name: api-secrets}
+  - patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata: {name: postgres-credentials}
+  - patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata: {name: cloudflared-token}
+  - patch: |-
+      $patch: delete
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata: {name: pg-backup}
+  - patch: |-
+      $patch: delete
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata: {name: pg-restore-test}
+  - patch: |-
+      $patch: delete
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata: {name: health-check}
+  - patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: cloudflared}
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: frontend}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: cloudflared
+                image: cloudflare/cloudflared:2024.12.2
+                args: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run"]
+                env:
+                  - name: TUNNEL_TOKEN
+                    valueFrom: {secretKeyRef: {name: cloudflared-token, key: TUNNEL_TOKEN}}
+                resources:
+                  requests: {cpu: 10m, memory: 32Mi}
+                  limits: {memory: 128Mi}

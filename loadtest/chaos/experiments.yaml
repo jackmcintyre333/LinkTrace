@@ -1,0 +1,102 @@
+# One experiment per document; run them one at a time with run.sh, while k6
+# runs PROFILE=steady against the replica. Each says what we expect, so the
+# result is pass/fail, not just "something happened".
+#
+# 1. api pod killed. Expect: errors until a new pod is ready (the HPA keeps
+#    one replica when idle, so there is no second pod to take over).
+#    Measure: seconds of errors = recovery time.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata: {name: api-pod-kill, namespace: linktrace}
+spec:
+  action: pod-kill
+  mode: all
+  selector: {labelSelectors: {app.kubernetes.io/name: api}}
+---
+# 2. Postgres killed. Expect: 5xx until the StatefulSet pod restarts and
+#    pool_pre_ping replaces dead connections; no data loss (hostPath PV).
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata: {name: postgres-pod-kill, namespace: linktrace}
+spec:
+  action: pod-kill
+  mode: one
+  selector: {labelSelectors: {app.kubernetes.io/name: postgres}}
+---
+# 3. Redis killed. Expect: no user-visible errors; rate limiting fails open.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata: {name: redis-pod-kill, namespace: linktrace}
+spec:
+  action: pod-kill
+  mode: one
+  selector: {labelSelectors: {app.kubernetes.io/name: redis}}
+---
+# 4. Frontend (nginx + the tunnel connector) killed. Expect: Cloudflare 502/
+#    1033 errors until the pod is back and the tunnel reconnects. On prod,
+#    cloudflared is its own pod, so this is a slightly harsher test.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata: {name: frontend-pod-kill, namespace: linktrace}
+spec:
+  action: pod-kill
+  mode: one
+  selector: {labelSelectors: {app.kubernetes.io/name: frontend}}
+---
+# 5. Slow database: +200 ms on every api -> Postgres packet for 5 min.
+#    Expect: higher latency, no errors. Watch for thread-pool or connection-
+#    pool exhaustion (sync SQLAlchemy, 5+10 connections per api pod).
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata: {name: db-latency, namespace: linktrace}
+spec:
+  action: delay
+  mode: all
+  selector: {labelSelectors: {app.kubernetes.io/name: api}}
+  direction: to
+  target:
+    mode: all
+    selector: {labelSelectors: {app.kubernetes.io/name: postgres}}
+  delay: {latency: 200ms, jitter: 50ms}
+  duration: 5m
+---
+# 6. Redis unreachable (packets dropped, not refused) for 3 min. Expect: no
+#    errors. A hung Redis call with no timeout would stall every request
+#    that checks a rate limit or the enrichment cache.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata: {name: redis-partition, namespace: linktrace}
+spec:
+  action: partition
+  mode: all
+  selector: {labelSelectors: {app.kubernetes.io/name: api}}
+  direction: to
+  target:
+    mode: all
+    selector: {labelSelectors: {app.kubernetes.io/name: redis}}
+  duration: 3m
+---
+# 7. api memory pressure: 450 MB extra inside the 512 Mi limit. Expect: the
+#    pod is OOM-killed and restarts; errors only for its restart time.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: StressChaos
+metadata: {name: api-memory, namespace: linktrace}
+spec:
+  mode: one
+  selector: {labelSelectors: {app.kubernetes.io/name: api}}
+  stressors:
+    memory: {workers: 1, size: 450MB}
+  duration: 3m
+---
+# 8. CPU hog on the api pod for 5 min. Expect: the HPA adds replicas within
+#    a few minutes and latency recovers; shows how much a noisy neighbour on
+#    a 2-vCPU node hurts.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: StressChaos
+metadata: {name: api-cpu, namespace: linktrace}
+spec:
+  mode: one
+  selector: {labelSelectors: {app.kubernetes.io/name: api}}
+  stressors:
+    cpu: {workers: 2, load: 100}
+  duration: 5m

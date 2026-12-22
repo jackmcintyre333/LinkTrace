@@ -1,0 +1,211 @@
+name: Chaos and load test
+
+# Runs loadtest/suite.sh from CI: starts the throwaway prod replica
+# (linktrace-loadtest-clone, t4g.small) behind https://demo.linktrace.org,
+# runs the k6 profiles (and Chaos Mesh faults) against it, publishes the
+# reports, and always terminates the replica. Never touches prod.
+#
+# Off unless the repository variable ENABLE_CHAOS_AND_LOAD_TEST is "true"
+# (Settings > Secrets and variables > Actions > Variables). Needs the
+# "loadtest" environment with LOADTEST_ROLE_ARN; see loadtest/README.md,
+# "Run it from CI".
+
+on:
+  workflow_dispatch:
+    inputs:
+      profiles:
+        description: k6 profiles, in order (smoke load stress spike soak steady)
+        default: smoke load stress spike
+      chaos:
+        description: Also run the chaos profile (every fault under steady load)
+        type: boolean
+        default: false
+  schedule:
+    # Mondays 06:00 UTC, default profiles. Scheduled runs only fire from the
+    # default branch.
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+# One replica, one demo address: never two runs at once, and never cancel a
+# running one (its teardown must finish).
+concurrency:
+  group: chaos-and-load
+  cancel-in-progress: false
+
+jobs:
+  # Shown instead of the real job when the variable is off, so the run reads
+  # as skipped on purpose rather than failing.
+  disabled:
+    if: vars.ENABLE_CHAOS_AND_LOAD_TEST != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Skipped
+        run: |
+          echo "::notice::Chaos and load testing is off. Set the repository variable ENABLE_CHAOS_AND_LOAD_TEST=true to run it."
+          echo "Skipped: \`ENABLE_CHAOS_AND_LOAD_TEST\` is not \`true\` (see loadtest/README.md, \"Run it from CI\")." >> "$GITHUB_STEP_SUMMARY"
+
+  suite:
+    if: vars.ENABLE_CHAOS_AND_LOAD_TEST == 'true'
+    runs-on: ubuntu-latest
+    environment: loadtest
+    permissions:
+      contents: read
+      id-token: write # OIDC: short-lived AWS credentials, no stored keys
+      actions: read   # previous history artifact, CI-preview check
+    # The suite step has its own, shorter timeout so teardown always gets time.
+    timeout-minutes: ${{ contains(inputs.profiles, 'soak') && 355 || 200 }}
+    env:
+      AWS_REGION: us-east-2
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PROFILES: ${{ inputs.profiles || 'smoke load stress spike' }}
+      CHAOS: ${{ inputs.chaos && 'chaos' || '' }}
+      # The replica clones this branch's loadtest/ at boot.
+      BRANCH: ${{ github.ref_name }}
+      # Replica self-terminates after this, even if every teardown below fails.
+      TTL_MINUTES: ${{ contains(inputs.profiles, 'soak') && 360 || 210 }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check inputs
+        env:
+          ROLE_ARN: ${{ vars.LOADTEST_ROLE_ARN }}
+        run: |
+          if [[ -z "$ROLE_ARN" ]]; then
+            echo "::error::Set LOADTEST_ROLE_ARN in the loadtest environment (see loadtest/README.md, \"Run it from CI\")."
+            exit 1
+          fi
+          for p in $PROFILES $CHAOS; do
+            case "$p" in
+              smoke|load|stress|spike|soak|steady|chaos) ;;
+              *) echo "::error::Unknown profile: $p"; exit 1 ;;
+            esac
+          done
+
+      # Previews and the replica share the demo tunnel: Cloudflare would split
+      # traffic between them and the numbers would be wrong.
+      - name: Abort if a CI preview is running
+        run: |
+          busy=""
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?status=in_progress" --jq '.workflow_runs[].id'); do
+            busy+=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" \
+              --jq '.jobs[] | select(.name == "preview" and (.status == "in_progress" or .status == "queued")) | .html_url + "\n"')
+          done
+          if [[ -n "$busy" ]]; then
+            echo "::error::A CI preview is using demo.linktrace.org; rerun when it has finished: $busy"
+            exit 1
+          fi
+          if [[ -n "$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?status=in_progress" --jq '.workflow_runs[].id')" ]]; then
+            echo "::warning::A CI run is in progress; if it reaches its preview job it will share the demo tunnel. The report's replica-traffic check flags that."
+          fi
+
+      - name: AWS credentials (loadtest role)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.LOADTEST_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: loadtest-${{ github.run_id }}
+          # Outlast the job: the suite needs AWS until teardown.
+          role-duration-seconds: ${{ contains(inputs.profiles, 'soak') && 21600 || 14400 }}
+
+      # A replica someone started by hand is not ours to use or terminate.
+      - name: Check no replica is running
+        id: preflight
+        run: |
+          ids=$(aws ec2 describe-instances \
+            --filters Name=tag:Name,Values=linktrace-loadtest-clone Name=instance-state-name,Values=pending,running,stopping,stopped \
+            --query 'Reservations[].Instances[].InstanceId' --output text)
+          if [[ -n "$ids" ]]; then
+            echo "::error::A replica is already running ($ids). Finish with it, or terminate it with loadtest/clone/down.sh, then rerun."
+            exit 1
+          fi
+          echo "ours=true" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install the Session Manager plugin
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/smp.deb" https://s3.amazonaws.com/session-manager-downloads/plugin/latest/ubuntu_64bit/session-manager-plugin.deb
+          sudo dpkg -i "$RUNNER_TEMP/smp.deb"
+          session-manager-plugin --version
+          kubectl version --client
+          docker version --format '{{.Server.Version}}'
+
+      # report.py compares each run with earlier ones through history.csv.
+      - name: Restore history from the last run
+        run: |
+          mkdir -p loadtest/results
+          for id in $(gh run list -R "$GITHUB_REPOSITORY" --workflow chaos-and-load.yml --limit 30 --json databaseId --jq '.[].databaseId'); do
+            [[ "$id" == "$GITHUB_RUN_ID" ]] && continue
+            if gh run download "$id" -R "$GITHUB_REPOSITORY" --name loadtest-history --dir loadtest/results 2>/dev/null; then
+              echo "history.csv from run $id ($(($(wc -l < loadtest/results/history.csv) - 1)) rows)"
+              break
+            fi
+          done
+          [[ -f loadtest/results/history.csv ]] || echo "No earlier history; starting a new one."
+          cp loadtest/results/history.csv "$RUNNER_TEMP/history.before.csv" 2>/dev/null || true
+
+      - name: Run the suite (starts and removes the replica)
+        timeout-minutes: ${{ contains(inputs.profiles, 'soak') && 330 || 175 }}
+        env:
+          UP: "1"
+          DOWN: "1"
+        run: |
+          # shellcheck disable=SC2086 # profiles are words
+          bash loadtest/suite.sh $PROFILES $CHAOS
+
+      - name: Tear down the replica
+        if: always() && steps.preflight.outputs.ours == 'true'
+        run: bash loadtest/clone/down.sh
+
+      - name: Headline numbers
+        if: always() && hashFiles('loadtest/results/history.csv') != ''
+        run: |
+          python - "$RUNNER_TEMP/history.before.csv" loadtest/results/history.csv >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          import csv, os, sys
+          def rows(p):
+              return list(csv.DictReader(open(p, newline=""))) if os.path.exists(p) else []
+          seen = {(r["run"], r["profile"]) for r in rows(sys.argv[1])}
+          new = [r for r in rows(sys.argv[2]) if (r["run"], r["profile"]) not in seen]
+          cols = ["profile", "version", "cpu_credits", "peak_users", "peak_rpm", "capacity_users",
+                  "capacity_rpm", "p95_ms", "availability_pct", "thresholds", "replica_traffic_pct"]
+          print("### Load test results\n")
+          if not new:
+              print("No profile finished; see the job log.")
+              sys.exit()
+          print(f"Run `{new[0]['run']}`. Full reports: the `loadtest-results` artifact (open `index.html`).\n")
+          print("| " + " | ".join(cols) + " |")
+          print("|" + "---|" * len(cols))
+          for r in new:
+              print("| " + " | ".join(r.get(c, "") for c in cols) + " |")
+          print("\nreplica_traffic_pct below 95 means something else (a CI preview?) served part of the traffic: don't trust that row.")
+          EOF
+
+      # Never publish the replica's kubeconfig (cluster admin credentials).
+      - name: Remove credentials from the results
+        if: always()
+        run: rm -f loadtest/results/.kubeconfig
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: loadtest-results
+          path: |
+            loadtest/results/
+            !loadtest/results/.kubeconfig
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Upload history for the next run
+        if: always() && hashFiles('loadtest/results/history.csv') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: loadtest-history
+          path: loadtest/results/history.csv
+          retention-days: 90

@@ -1,0 +1,39 @@
+# Stands in for what the prod node runs besides the app (Argo CD, External
+# Secrets, Fluent Bit, the CloudWatch agent): it holds BALLAST_MB of RAM so the
+# clone has the same headroom as prod, not more. Measure the real figure on
+# prod first (README, step 1) and set it in user-data via up.sh.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ballast
+  labels: {app.kubernetes.io/name: ballast}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: ballast}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: ballast}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534   # nobody: the script only needs RAM, no files
+        runAsGroup: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: ballast
+          image: python:3.13-alpine
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          env:
+            - {name: BALLAST_MB, value: "BALLAST_MB_VALUE"}
+            # Root FS is read-only: don't try to write .pyc files.
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+          # Multiplying a bytearray writes every byte, so the pages are really
+          # resident (a zero-filled allocation could stay virtual).
+          command: ["python", "-c", "import os,time; b=bytearray(b'\\x01')*(int(os.environ['BALLAST_MB'])<<20); time.sleep(10**9)"]
+          resources:
+            requests: {cpu: 5m}
