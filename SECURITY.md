@@ -12,9 +12,9 @@ this repository (GitHub private vulnerability reporting).
 | Python, TypeScript and workflow code | CodeQL (`security-extended`) | PR, `main`, nightly | Security → Code scanning |
 | New dependencies in a PR | Dependency review | PR | PR check |
 | Dependencies (pip, npm, base images, actions) | Dependabot | continuously | Security → Dependabot, plus fix PRs |
-| Lockfiles, Dockerfiles, k8s manifests, secrets | Trivy `fs` | PR, `main`, nightly | Code scanning (`trivy-repo`) |
+| Dockerfiles, k8s manifests, secrets (lockfile vulns are Dependabot's; Trivy only gates PRs on them) | Trivy `fs` | PR, `main`, nightly | Code scanning (`trivy-repo`) |
 | API and frontend images, as built | Trivy `image` | PR, `main` | Code scanning (`trivy-image-*`) |
-| Images production runs (arm64, by digest from `linktrace-gitops`) | Trivy `image` | nightly | Code scanning (`trivy-production-*`) |
+| Images production runs (arm64, by digest from `linktrace-gitops`) | Trivy `image` | nightly | Code scanning (`trivy-image-*`, the same category, so each image finding is one alert) |
 | Running app, passive | ZAP baseline | PR, `main` | Job summary, `zap-baseline` artifact |
 | Running app, active + API | ZAP baseline + API scan on a throwaway k3d cluster | nightly | Issues "ZAP nightly: …", `zap-nightly-*` artifacts |
 | Secrets pushed to the repo | GitHub secret scanning + push protection | every push | Security → Secret scanning |
