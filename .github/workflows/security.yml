@@ -160,7 +160,12 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker pull --platform linux/arm64 "$IMAGE_REF"
-          docker tag "$IMAGE_REF" "linktrace-${APP}:dev"
+          # With the containerd image store, the pull keeps the multi-arch
+          # index but only arm64's content, and Trivy's export of the whole
+          # index fails ("content digest ... not found"). Save just arm64
+          # and load it back as a single-platform image.
+          id=$(docker save --platform linux/arm64 "$IMAGE_REF" | docker load -q | sed -n 's/^Loaded image ID: //p')
+          docker tag "$id" "linktrace-${APP}:dev"
           docker logout ghcr.io
 
       - name: Scan
