@@ -86,7 +86,7 @@ else
   }
 
   log "waiting for replica $instance to finish booting"
-  until on_replica "grep -q 'CLONE READY' /var/log/cloud-init-output.log && echo ok" 2>/dev/null | grep -q ok; do sleep 20; done
+  until on_replica "grep -q 'CLONE READY' /var/log/cloud-init-output.log && echo ok" 2>/dev/null | grep ok >/dev/null; do sleep 20; done
 
   # Reach its Kubernetes API through an SSM port forward: kubectl, the
   # sampler and the chaos runner then all work from this machine.
@@ -107,7 +107,7 @@ else
   # A CI preview serving demo.linktrace.org at the same time would take part
   # of the traffic. The tunnel counter below catches that after the fact;
   # this warns before.
-  if command -v gh >/dev/null && gh run list -R jackmcintyre333/LinkTrace --workflow ci.yml --status in_progress --json name -q '.[].name' 2>/dev/null | grep -q .; then
+  if command -v gh >/dev/null && gh run list -R jackmcintyre333/LinkTrace --workflow ci.yml --status in_progress --json name -q '.[].name' 2>/dev/null | grep . >/dev/null; then
     log "WARNING: an app-repo CI run is in progress; if it starts a preview, it shares the demo tunnel"
   fi
 fi
