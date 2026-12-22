@@ -252,7 +252,7 @@ def test_logout_revokes_existing_tokens(client):
 
 def test_token_without_version_still_works(client):
     # Tokens issued before token_version existed have no "ver" claim.
-    from jose import jwt
+    import jwt
 
     from app.auth.jwt import ALGORITHM
     from app.config import settings
@@ -261,6 +261,6 @@ def test_token_without_version_still_works(client):
     me = client.post("/auth/login", json={"email": "old@example.com", "password": "securepass123"}).json()[
         "access_token"
     ]
-    sub = jwt.get_unverified_claims(me)["sub"]
+    sub = jwt.decode(me, options={"verify_signature": False})["sub"]
     legacy = jwt.encode({"sub": sub, "exp": 4_102_444_800}, settings.secret_key, algorithm=ALGORITHM)
     assert client.get("/auth/me", headers={"Authorization": f"Bearer {legacy}"}).status_code == 200
