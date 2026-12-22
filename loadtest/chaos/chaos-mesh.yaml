@@ -1,0 +1,28 @@
+# Chaos Mesh, installed through k3s's built-in Helm controller (no helm CLI):
+#   kubectl apply -f chaos-mesh.yaml      # install
+#   kubectl delete -f chaos-mesh.yaml     # uninstall (do it before teardown
+#                                         # only if you keep the replica)
+# Sized for a 2 GB node: no dashboard, one controller. chaosDaemon points at
+# k3s's containerd socket, not the default /run/containerd one.
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: chaos-mesh
+  namespace: kube-system
+spec:
+  repo: https://charts.chaos-mesh.org
+  chart: chaos-mesh
+  version: 2.7.2
+  targetNamespace: chaos-mesh
+  createNamespace: true
+  valuesContent: |-
+    controllerManager:
+      replicaCount: 1
+      enableFilterNamespace: true   # only namespaces annotated chaos-mesh.org/inject=enabled
+    chaosDaemon:
+      runtime: containerd
+      socketPath: /run/k3s/containerd/containerd.sock
+    dashboard:
+      create: false
+    dnsServer:
+      create: false
