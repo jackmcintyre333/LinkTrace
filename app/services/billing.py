@@ -1,6 +1,7 @@
 """Subscription rules: who may write, which price a new subscriber gets, founding spots."""
 
 from datetime import UTC, datetime
+from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -55,6 +56,13 @@ SUBSCRIPTION_EVENTS = frozenset(
 )
 
 
+def _uuid(value: str) -> UUID | None:
+    try:
+        return UUID(value)
+    except ValueError:
+        return None
+
+
 def _from_unix(value: int | None) -> datetime | None:
     return datetime.fromtimestamp(value, UTC) if value else None
 
@@ -63,13 +71,23 @@ def apply_subscription(db: Session, sub: dict) -> User | None:
     """Copy a Stripe subscription onto its user. Unknown customers are ignored."""
     user = db.scalar(select(User).where(User.stripe_customer_id == sub["customer"]))
     if user is None:
-        return None
+        # Two checkouts raced and the user row kept the other customer id;
+        # the subscription's metadata still names the user.
+        user_id = (sub.get("metadata") or {}).get("user_id")
+        user = db.get(User, _uuid(user_id)) if user_id else None
+        if user is None:
+            return None
+        user.stripe_customer_id = sub["customer"]
+    # A late event for an old subscription must not overwrite a live newer one.
+    if user.stripe_subscription_id not in (None, sub["id"]) and is_live(user) and sub["status"] not in LIVE_STATUSES:
+        return user
     previous = user.subscription_status
     items = sub.get("items", {}).get("data") or [{}]
     user.stripe_subscription_id = sub["id"]
     user.subscription_status = sub["status"]
     user.cancel_at_period_end = bool(sub.get("cancel_at_period_end"))
-    user.trial_ends_at = _from_unix(sub.get("trial_end"))
+    # Kept once set: it is also the record that this account used its trial.
+    user.trial_ends_at = _from_unix(sub.get("trial_end")) or user.trial_ends_at
     user.current_period_end = _from_unix(items[0].get("current_period_end"))
     user.is_founding_member = (items[0].get("price") or {}).get("id") == settings.stripe_price_founding
     db.commit()

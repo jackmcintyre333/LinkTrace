@@ -364,3 +364,78 @@ def test_billing_off_until_fully_configured(client, auth_headers, monkeypatch):
     monkeypatch.setattr(settings, "stripe_secret_key", "sk_live_x")
     assert client.get("/billing/config").json()["enabled"] is False
     assert client.post("/connections", json=PERSON, headers=auth_headers).status_code == 201
+
+
+# --- Final review fixes --------------------------------------------------------
+
+
+def test_trial_used_survives_resubscription(client, auth_headers, billing_on, gateway, stripe_state):
+    """trial -> cancel -> resubscribe (no trial) -> cancel must not unlock a second trial."""
+    _update_user("user@example.com", stripe_customer_id="cus_1")
+    _post_event(client, _event("customer.subscription.created", _subscription(), "evt_t1"))
+    stripe_state["sub"] = _subscription(status="active", trial_end=None)
+    _post_event(client, _event("customer.subscription.updated", stripe_state["sub"], "evt_t2"))
+    stripe_state["sub"] = _subscription(status="canceled", trial_end=None)
+    _post_event(client, _event("customer.subscription.deleted", stripe_state["sub"], "evt_t3"))
+    assert _me(client, auth_headers)["trial_ends_at"] is not None
+    client.post("/billing/checkout", headers=auth_headers)
+    assert gateway["checkouts"][-1]["trial_days"] is None
+
+
+def test_late_event_for_old_subscription_ignored(client, auth_headers, billing_on, stripe_state):
+    """A retried 'deleted' for subscription A must not overwrite live subscription B."""
+    _update_user(
+        "user@example.com", stripe_customer_id="cus_1", stripe_subscription_id="sub_B", subscription_status="active"
+    )
+    stripe_state["sub"] = {**_subscription(status="canceled"), "id": "sub_A"}
+    _post_event(client, _event("customer.subscription.deleted", stripe_state["sub"], "evt_old"))
+    assert _me(client, auth_headers)["subscription_status"] == "active"
+
+
+def test_subscription_found_by_metadata_when_customer_unknown(client, auth_headers, billing_on, stripe_state):
+    """Two racing checkouts left the user on another customer id; metadata.user_id still finds them."""
+    with deps._session_factory() as db:
+        user = db.scalar(select(User).where(User.email == "user@example.com"))
+        user.stripe_customer_id = "cus_second"
+        user_id = str(user.id)
+        db.commit()
+    stripe_state["sub"] = {**_subscription(customer="cus_first"), "metadata": {"user_id": user_id}}
+    _post_event(client, _event("customer.subscription.created", stripe_state["sub"]))
+    me = _me(client, auth_headers)
+    assert me["subscription_status"] == "trialing"
+
+
+def test_customer_creation_is_idempotent_per_user(monkeypatch):
+    captured = {}
+
+    class FakeCustomer:
+        id = "cus_x"
+
+    def create(**kwargs):
+        captured.update(kwargs)
+        return FakeCustomer()
+
+    monkeypatch.setattr(stripe_gateway.stripe.Customer, "create", create)
+    uid = uuid.uuid4()
+    stripe_gateway.create_customer("a@example.com", uid)
+    assert captured["idempotency_key"] == f"customer-{uid}"
+
+
+def test_webhook_work_runs_off_the_event_loop(client, billing_on, monkeypatch):
+    """Stripe calls block; they must not run on the event loop (one uvicorn worker)."""
+    import asyncio
+
+    from app.services import billing as billing_service
+
+    seen = {}
+
+    def handle_event(db, event):
+        try:
+            asyncio.get_running_loop()
+            seen["on_loop"] = True
+        except RuntimeError:
+            seen["on_loop"] = False
+
+    monkeypatch.setattr(billing_service, "handle_event", handle_event)
+    _post_event(client, _event("customer.subscription.updated", _subscription()))
+    assert seen == {"on_loop": False}

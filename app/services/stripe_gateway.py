@@ -20,6 +20,8 @@ def create_customer(email: str, user_id: UUID) -> str:
         api_key=settings.stripe_secret_key,
         email=email,
         metadata={"user_id": str(user_id)},
+        # Racing checkouts for one user get the same customer back.
+        idempotency_key=f"customer-{user_id}",
     )
     return customer.id
 

@@ -30,7 +30,7 @@ def test_export_csv_has_header_and_rows(client, auth_headers):
     header, *rows = _rows(resp)
     assert header == [
         "First name", "Last name", "Email", "Phone", "Company", "Job title",
-        "LinkedIn", "Status", "Date connected", "Next follow-up", "Notes",
+        "LinkedIn", "Status", "Date connected", "Next follow-up", "Notes", "Timeline",
     ]  # fmt: skip
     assert sorted(r[0] for r in rows) == ["Ada", "Grace"]
 
@@ -43,7 +43,7 @@ def test_export_csv_roundtrip(client, auth_headers):
     preview = client.post("/connections/import/preview", files=files, headers=auth_headers).json()
     assert preview["mapping"] == [
         "first_name", "last_name", "email", "phone_number", "company", "job_title",
-        "linkedin_url", "status", "connected_at", "extra", "notes",
+        "linkedin_url", "status", "connected_at", "extra", "notes", "extra",
     ]  # fmt: skip
     assert len(preview["rows"]) == 2
 
@@ -94,3 +94,22 @@ def test_export_allowed_when_canceled(client, auth_headers, monkeypatch):
 
 def test_export_requires_auth(client):
     assert client.get("/connections/export.csv").status_code in (401, 403)
+
+
+def test_export_includes_timeline(client, auth_headers):
+    person = _add(client, auth_headers, first_name="Ada")
+    resp = client.post(
+        f"/connections/{person['id']}/interactions",
+        json={
+            "interaction_type": "call",
+            "message": "Talked about engines",
+            "interaction_date": "2026-03-04T12:00:00Z",
+        },
+        headers=auth_headers,
+    )
+    assert resp.status_code == 201, resp.text
+    header, row = _rows(client.get("/connections/export.csv", headers=auth_headers))
+    assert header[-1] == "Timeline"
+    timeline = row[-1]
+    assert "2026-03-04" in timeline
+    assert "Talked about engines" in timeline

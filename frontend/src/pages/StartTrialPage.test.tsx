@@ -4,11 +4,13 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { redirectTo } from "../lib/redirect";
-import type { BillingConfig } from "../types";
+import { makeUser } from "../test/fixtures";
+import type { BillingConfig, User } from "../types";
 import { StartTrialPage } from "./StartTrialPage";
 
 let billingConfig: BillingConfig;
-vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ billingConfig, logout: vi.fn() }) }));
+let user: User;
+vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ billingConfig, user, logout: vi.fn() }) }));
 vi.mock("../api/client", () => ({ api: { startCheckout: vi.fn() } }));
 vi.mock("../lib/redirect", () => ({ redirectTo: vi.fn() }));
 
@@ -31,6 +33,7 @@ describe("StartTrialPage", () => {
   beforeEach(() => {
     vi.mocked(api.startCheckout).mockResolvedValue({ url: "https://checkout.stripe.test/s" });
     billingConfig = config(10);
+    user = makeUser({ subscription_status: null, trial_ends_at: null });
   });
 
   it("starts checkout", async () => {
@@ -49,5 +52,13 @@ describe("StartTrialPage", () => {
     renderPage();
     expect(screen.queryByText(/founding/i)).toBeNull();
     expect(screen.getByText(/\$8\/mo/)).toBeInTheDocument();
+  });
+
+  it("does not promise a trial to a returning user", () => {
+    user = makeUser({ subscription_status: "canceled", trial_ends_at: "2026-11-01T00:00:00Z" });
+    renderPage();
+    expect(document.body.textContent).not.toMatch(/free trial/i);
+    expect(screen.getByText(/billed today/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Resubscribe" })).toBeInTheDocument();
   });
 });

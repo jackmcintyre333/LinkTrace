@@ -1,6 +1,7 @@
 import stripe
 from fastapi import APIRouter, Header, HTTPException, Request, status
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from app import analytics
 from app.api.deps import CurrentUser, DbSession
@@ -70,5 +71,6 @@ async def webhook(request: Request, db: DbSession, stripe_signature: str = Heade
         event = stripe_gateway.construct_event(payload, stripe_signature)
     except (ValueError, stripe.SignatureVerificationError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid_signature") from exc
-    billing.handle_event(db, event)
+    # Blocking DB and Stripe calls: keep them off the event loop (one uvicorn worker).
+    await run_in_threadpool(billing.handle_event, db, event)
     return {}

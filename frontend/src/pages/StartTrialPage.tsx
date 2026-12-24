@@ -6,9 +6,14 @@ import { useAuth } from "../context/AuthContext";
 import { FOUNDING_LIMIT, FOUNDING_PRICE, STANDARD_PRICE, TRIAL_DAYS } from "../lib/pricing";
 import { redirectTo } from "../lib/redirect";
 
-/** Shown to a signed-in account that hasn't started its trial (e.g. left Stripe Checkout early). */
+/**
+ * Shown to a signed-in account without a live subscription: a new account that
+ * left Stripe Checkout early, or a returning one (whose trial is used, so it
+ * is told it pays today).
+ */
 export function StartTrialPage() {
-  const { billingConfig, logout } = useAuth();
+  const { billingConfig, user, logout } = useAuth();
+  const returning = user?.trial_ends_at != null;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const spots = billingConfig?.founding_remaining ?? 0;
@@ -24,6 +29,30 @@ export function StartTrialPage() {
       setBusy(false);
     }
   };
+
+  const price = spots > 0 ? FOUNDING_PRICE : STANDARD_PRICE;
+  if (returning) {
+    return (
+      <AuthShell>
+        <h1 className="font-display text-3xl font-medium">Welcome back</h1>
+        <p className="mt-3 text-ink-2">
+          Resubscribe for <span className="font-medium text-ink">${price}/mo</span>, billed today. Your people are right
+          where you left them, and you can cancel anytime in two clicks.
+        </p>
+        {error && (
+          <div className="mt-6">
+            <Alert>{error}</Alert>
+          </div>
+        )}
+        <button type="button" onClick={start} disabled={busy} className="btn btn-primary mt-8 w-full">
+          {busy ? "Opening checkout…" : "Resubscribe"}
+        </button>
+        <button type="button" onClick={logout} className="btn btn-ghost mt-3 w-full">
+          Sign out
+        </button>
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell>
