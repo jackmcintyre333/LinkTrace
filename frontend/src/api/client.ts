@@ -32,6 +32,13 @@ class ApiError extends Error {
   }
 }
 
+/** 402 from the API: the subscription has ended, so the account is read-only. */
+class SubscriptionRequiredError extends ApiError {
+  constructor() {
+    super(402, "Your subscription has ended. Resubscribe to keep editing.");
+  }
+}
+
 function getToken(): string | null {
   return localStorage.getItem("linktrace_token");
 }
@@ -66,6 +73,10 @@ async function request<T>(
     ...options,
     headers,
   });
+
+  if (response.status === 402) {
+    throw new SubscriptionRequiredError();
+  }
 
   if (!response.ok) {
     let message = response.statusText;
@@ -211,4 +222,21 @@ export const api = {
     }, false),
 };
 
-export { ApiError };
+/** Save everything the user added as a CSV file (works after a subscription ends). */
+export async function downloadExport(): Promise<void> {
+  const token = getToken();
+  const response = await fetch(`${API_BASE}/connections/export.csv`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    throw new ApiError(response.status, "Couldn't download your data. Please try again.");
+  }
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "linktrace-people.csv";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export { ApiError, SubscriptionRequiredError };

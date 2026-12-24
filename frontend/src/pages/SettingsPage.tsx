@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
+import { BillingCard } from "../components/BillingCard";
 import { Icon } from "../components/Icon";
 import { Alert, Avatar, PageHeader } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
@@ -8,7 +9,7 @@ import { useOnboarding } from "../onboarding/OnboardingContext";
 import type { NotificationSettings, SubscribeResponse } from "../types";
 
 export function SettingsPage() {
-  const { user } = useAuth();
+  const { user, billingEnabled } = useAuth();
   const tour = useOnboarding();
   const navigate = useNavigate();
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
@@ -144,6 +145,8 @@ export function SettingsPage() {
           </div>
         )}
       </section>
+
+      {billingEnabled && user && user.subscription_status !== null && <BillingCard user={user} />}
 
       {notice && <Alert tone="success">{notice}</Alert>}
       {error && <Alert>{error}</Alert>}
