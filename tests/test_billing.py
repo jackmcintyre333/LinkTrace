@@ -357,3 +357,10 @@ def test_write_allowed_when_billing_off(client, auth_headers):
 def test_settings_not_gated(client, auth_headers, billing_on):
     resp = client.post("/auth/me/onboarding", json={"outcome": "skipped", "step": 0}, headers=auth_headers)
     assert resp.status_code == 200
+
+
+def test_billing_off_until_fully_configured(client, auth_headers, monkeypatch):
+    """A secret key without price ids (half-done setup) must not lock anyone out."""
+    monkeypatch.setattr(settings, "stripe_secret_key", "sk_live_x")
+    assert client.get("/billing/config").json()["enabled"] is False
+    assert client.post("/connections", json=PERSON, headers=auth_headers).status_code == 201

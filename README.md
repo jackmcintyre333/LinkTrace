@@ -112,6 +112,7 @@ Backend-first personal networking CRM. Track connections, interaction history, f
 | `connections` | People in your network (soft-deleted, not destroyed) |
 | `interactions` | Append-only timeline of conversations and status changes |
 | `reminder_notifications` | One row per follow-up reminder email (the worker's ledger) |
+| `stripe_events` | Stripe webhook event ids already handled; see [Billing](#billing-subscriptions) |
 
 ### Status history
 
@@ -567,6 +568,11 @@ For the full stack in Docker (production build + nginx), use `docker compose up 
 | POST | `/connections/import/preview` | Yes | Upload a .csv / .xlsx (multipart `file`); returns guessed column mapping + cleaned rows |
 | POST | `/connections/import/remap` | Yes | Re-read the same sheet with a different column mapping |
 | POST | `/connections/import` | Yes | Create the reviewed rows; returns per-row created / duplicate / failed |
+| GET | `/connections/export.csv` | Yes | Download everything as a CSV the importer reads back |
+| GET | `/billing/config` | No | Billing on/off, trial length, founding spots left |
+| POST | `/billing/checkout` | Yes | Stripe Checkout URL for the 14-day trial |
+| POST | `/billing/portal` | Yes | Stripe billing portal URL (cancel, change card) |
+| POST | `/billing/webhook` | Stripe signature | Subscription changes from Stripe |
 
 ### Happy path example
 
@@ -681,6 +687,94 @@ On Kubernetes, trigger a run without waiting for the schedule:
 kubectl -n linktrace create job --from=cronjob/reminder-worker reminder-manual-1
 kubectl -n linktrace logs job/reminder-manual-1
 ```
+
+## Billing (subscriptions)
+
+LinkTrace is a paid app with a **14-day free trial that needs a card**. Stripe
+hosts everything that touches money: Checkout, the billing portal (cancel,
+change card, invoices), receipts and the "your trial ends soon" email.
+
+| | |
+|---|---|
+| Plan | One plan, billed monthly |
+| Founding price | $5/mo for the first 1,000 members, kept while the subscription stays live |
+| Regular price | $8/mo once founding spots are gone |
+| Trial | 14 days, card collected up front, one trial per account |
+| After a subscription ends | Read-only: sign in, view and export, but no adding or editing |
+
+### How it fits together
+
+1. Sign-up creates the account, then `POST /billing/checkout` creates a Stripe
+   customer and returns a Checkout URL (founding price while
+   `founding_remaining > 0`, trial unless the account already had one).
+2. Checkout returns to `/welcome`, which polls `/auth/me` until the webhook has
+   recorded the subscription, then opens the app.
+3. Stripe calls `POST /billing/webhook` for `customer.subscription.created`,
+   `.updated` and `.deleted`. The handler checks the signature, stores the event
+   id (retries are processed once) and **fetches the subscription again from
+   Stripe**, so events that arrive out of order can't roll the status back.
+4. `users` mirrors the subscription: `subscription_status` (Stripe's value),
+   `trial_ends_at`, `current_period_end`, `cancel_at_period_end`,
+   `is_founding_member`.
+5. Writes to `/connections*` return **402 `subscription_required`** unless the
+   status is `trialing`, `active` or `past_due`. Reads and
+   `GET /connections/export.csv` always work.
+
+A founding spot is held while its subscription is live; the public
+`GET /billing/config` returns the real number left, which the front page shows.
+
+Code: `app/services/billing.py` (rules), `app/services/stripe_gateway.py` (the
+only module that imports `stripe`), `app/api/routes/billing.py`.
+
+### Configuration
+
+Billing is **on only when all four** of these are set; otherwise checkout is
+unavailable and nobody is blocked (local dev, tests, CI previews and the load
+test replica run this way).
+
+| Variable | What |
+|---|---|
+| `STRIPE_SECRET_KEY` | Secret key (`sk_test_…` / `sk_live_…`) |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret of the webhook endpoint (`whsec_…`) |
+| `STRIPE_PRICE_FOUNDING` | Price id of the $5/mo founding price |
+| `STRIPE_PRICE_STANDARD` | Price id of the $8/mo regular price |
+| `STRIPE_AUTOMATIC_TAX` | `true` to add sales tax with Stripe Tax (on in production) |
+
+In production the two secrets come from SSM (`/linktrace/prod/app/STRIPE_*`,
+see linktrace-infra) and the rest from the `api-config` ConfigMap in
+linktrace-gitops.
+
+### Try it locally (Stripe test mode)
+
+1. Put test-mode values for the variables above in `.env` and run
+   `docker compose up --build`.
+2. Forward webhooks with the [Stripe CLI](https://docs.stripe.com/stripe-cli):
+   `stripe listen --forward-to localhost:8000/billing/webhook`, and put the
+   `whsec_…` it prints in `STRIPE_WEBHOOK_SECRET` (restart the api).
+3. Sign up at http://localhost and pay with `4242 4242 4242 4242`, any future
+   date and CVC. You land on Today with "Free trial: 14 days left".
+4. Other cards: `4000 0000 0000 0341` attaches but fails when charged (past_due
+   banner). Use a Stripe test clock to move past the trial end or a cancellation.
+
+### Stripe Dashboard setup (once per mode)
+
+Do this in test mode first, then again in live mode.
+
+1. **Product** "LinkTrace" with two recurring monthly prices: Founding $5.00 and
+   Standard $8.00. Copy both price ids.
+2. **Settings → Business → Public details:** business name, support email
+   (support.linktrace@gmail.com), and the URLs
+   https://linktrace.org/terms and https://linktrace.org/privacy. Checkout
+   requires the terms URL because it asks for consent to the terms.
+3. **Billing → Customer portal:** allow cancelling (at the end of the period) and
+   updating payment methods; turn off switching plans.
+4. **Billing → Subscriptions and emails:** turn on trial-ending reminder emails,
+   receipts for successful payments and emails for failed payments.
+5. **Tax:** turn on Stripe Tax, set the origin address and add a registration for
+   each state where you must collect sales tax.
+6. **Developers → Webhooks:** endpoint `https://linktrace.org/api/billing/webhook`
+   with events `customer.subscription.created`, `customer.subscription.updated`,
+   `customer.subscription.deleted`. Copy its signing secret.
 
 ## Spreadsheet import
 

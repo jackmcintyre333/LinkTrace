@@ -24,8 +24,9 @@ class Settings(BaseSettings):
     reminder_max_per_user_per_day: int = 25
     # Optional. Without it, rate limiting and the enrichment cache are off.
     redis_url: str | None = None
-    # Subscriptions. Without STRIPE_SECRET_KEY billing is off: no checkout,
-    # and nobody is blocked from writing (local dev, tests, CI, load tests).
+    # Subscriptions. Billing is on only when all four of the first settings
+    # are set; otherwise no checkout and nobody is blocked from writing
+    # (local dev, tests, CI, load tests).
     stripe_secret_key: str | None = None
     stripe_webhook_secret: str | None = None
     stripe_price_founding: str | None = None

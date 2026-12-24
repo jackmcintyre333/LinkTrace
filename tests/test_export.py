@@ -75,7 +75,17 @@ def test_export_neutralises_formulas(client, auth_headers):
 
 
 def test_export_allowed_when_canceled(client, auth_headers, monkeypatch):
-    monkeypatch.setattr(settings, "stripe_secret_key", "sk_test_x")
+    for name, value in {
+        "stripe_secret_key": "sk_test_x",
+        "stripe_webhook_secret": "whsec_x",
+        "stripe_price_founding": "price_f",
+        "stripe_price_standard": "price_s",
+    }.items():
+        monkeypatch.setattr(settings, name, value)
+    assert (
+        client.post("/connections", json={"first_name": "X", "status": "pending"}, headers=auth_headers).status_code
+        == 402
+    )
     with deps._session_factory() as db:
         db.scalar(select(User).where(User.email == "user@example.com")).subscription_status = "canceled"
         db.commit()

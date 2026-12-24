@@ -19,7 +19,15 @@ LIVE_STATUSES = frozenset({"trialing", "active", "past_due"})
 
 
 def billing_enabled() -> bool:
-    return bool(settings.stripe_secret_key)
+    """On only when every Stripe setting is present, so a half-done setup never blocks anyone."""
+    return all(
+        (
+            settings.stripe_secret_key,
+            settings.stripe_webhook_secret,
+            settings.stripe_price_founding,
+            settings.stripe_price_standard,
+        )
+    )
 
 
 def is_live(user: User) -> bool:
