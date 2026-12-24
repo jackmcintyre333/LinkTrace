@@ -3,8 +3,8 @@
 # sample the cluster alongside, and write a report per profile plus a history
 # of every run (results/index.html).
 #
-#   bash loadtest/suite.sh                    # smoke load stress spike
-#   bash loadtest/suite.sh soak               # any profiles, in this order
+#   bash loadtest/suite.sh                    # smoke load spike stress
+#   bash loadtest/suite.sh soak               # any profiles, in this order (stress always last)
 #   bash loadtest/suite.sh chaos              # steady load while every fault runs
 #   UP=1 DOWN=1 bash loadtest/suite.sh        # also start the replica first, and remove it after
 #
@@ -24,7 +24,17 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here"
 profiles=("$@")
-[[ ${#profiles[@]} -gt 0 ]] || profiles=(smoke load stress spike)
+[[ ${#profiles[@]} -gt 0 ]] || profiles=(smoke load spike stress)
+# stress runs until the node breaks, and the node takes a long time to come
+# back: run it last, after chaos too, so nothing else is measured on a
+# recovering replica.
+ordered=()
+has_stress=0
+for p in "${profiles[@]}"; do
+  if [[ $p == stress ]]; then has_stress=1; else ordered+=("$p"); fi
+done
+(( has_stress )) && ordered+=(stress)
+profiles=("${ordered[@]}")
 run=$(date -u +%Y%m%d-%H%M)
 export AWS_REGION=${AWS_REGION:-us-east-2}
 results=$here/results
@@ -169,13 +179,45 @@ write_meta() { # write_meta <dir> <profile> <start> <end> <tunnel requests>
 EOF
 }
 
+# True once the replica answers end to end again: API server ready, app
+# workloads rolled out, and an API request through Cloudflare gets a real
+# answer (401 without a token is fine; 0, 502 or 524 is not).
+healthy() {
+  kubectl --request-timeout=10s get --raw /readyz >/dev/null 2>&1 || return 1
+  local w
+  for w in deploy/api deploy/frontend statefulset/postgres; do
+    kubectl -n linktrace --request-timeout=10s rollout status "$w" --timeout=5s >/dev/null 2>&1 || return 1
+  done
+  local code
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 \
+    -H "CF-Access-Client-Id: ${CF_ACCESS_CLIENT_ID:-}" -H "CF-Access-Client-Secret: ${CF_ACCESS_CLIENT_SECRET:-}" \
+    "$base_url/api/auth/me" || true)
+  [[ $code =~ ^[234][0-9][0-9]$ ]]
+}
+# A profile that breaks the node (stress does) leaves it unusable for a while:
+# wait for it rather than running the next profile against a dead site.
+wait_healthy() {
+  local t0=$SECONDS
+  until healthy; do
+    if (( SECONDS - t0 >= ${RECOVER_WAIT:-900} )); then
+      log "replica still unhealthy ${RECOVER_WAIT:-900}s after the last profile; skipping the rest"
+      return 1
+    fi
+    sleep 15
+  done
+  (( SECONDS - t0 > 0 )) && log "replica healthy after $(( SECONDS - t0 ))s"
+  return 0
+}
+
 ########################################################################
 # Run
 ########################################################################
 first=1
+status=0
 for profile in "${profiles[@]}"; do
   if [[ $first == 0 ]]; then log "cooling down ${COOLDOWN:-300}s"; sleep "${COOLDOWN:-300}"; fi
   first=0
+  wait_healthy || { status=1; break; }
   dir=$results/$run/$profile
   mkdir -p "$dir"
   before=$(tunnel_count)
@@ -190,8 +232,15 @@ for profile in "${profiles[@]}"; do
     experiments=${EXPERIMENTS:-$(sed -n 's/^metadata: {name: \([a-z-]*\),.*/\1/p' chaos/experiments.yaml | tr '\n' ' ')}
     # Background load for as long as the experiments take; stopped below.
     k6_run "$dir" steady -d -e DURATION=6h >/dev/null
+    # --rm deletes the container (and its log) if k6 stops: keep a copy.
+    docker logs -f lt-k6 >"$dir/k6.log" 2>&1 &
     sleep "${GAP:-120}"  # a clean baseline first
     for e in $experiments; do
+      if [[ -z $(docker ps -q -f name=^lt-k6$) ]]; then
+        log "background load (k6) has stopped, so faults would run unmeasured; see $dir/k6.log"
+        status=1
+        break
+      fi
       log "fault: $e"
       # One experiment failing must not end the session: log it and go on,
       # so the rest still run and the report is still written.
@@ -200,7 +249,8 @@ for profile in "${profiles[@]}"; do
       fi
       sleep "${GAP:-120}"
     done
-    docker kill --signal=SIGINT lt-k6 >/dev/null
+    # It may already have exited (and --rm removed it).
+    docker kill --signal=SIGINT lt-k6 >/dev/null 2>&1 || true
     docker wait lt-k6 >/dev/null 2>&1 || true
   else
     k6_run "$dir" "$profile" || log "$profile: k6 exited non-zero (thresholds crossed or aborted); the report shows where"
@@ -217,3 +267,4 @@ done
 
 log "all runs: $results/index.html"
 if [[ ${DOWN:-} == 1 && -z ${LOCAL:-} ]]; then bash clone/down.sh; fi
+exit "$status"

@@ -14,8 +14,8 @@ on:
   workflow_dispatch:
     inputs:
       profiles:
-        description: k6 profiles, in order (smoke load stress spike soak steady)
-        default: smoke load stress spike
+        description: k6 profiles, in order (smoke load spike soak steady stress; stress always runs last)
+        default: smoke load spike stress
       chaos:
         description: Also run the chaos profile (every fault under steady load)
         type: boolean
@@ -59,7 +59,7 @@ jobs:
     env:
       AWS_REGION: us-east-2
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PROFILES: ${{ inputs.profiles || 'smoke load stress spike' }}
+      PROFILES: ${{ inputs.profiles || 'smoke load spike stress' }}
       CHAOS: ${{ inputs.chaos && 'chaos' || '' }}
       # The replica clones this branch's loadtest/ at boot.
       BRANCH: ${{ github.ref_name }}
