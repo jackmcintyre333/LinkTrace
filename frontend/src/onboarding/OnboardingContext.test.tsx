@@ -195,7 +195,7 @@ describe("onboarding tour", () => {
     saveStep("import", 5);
     renderApp("/connections/import");
     await popoverTitle("Bring in a spreadsheet");
-    expect(document.querySelector(".lt-tour-section")?.textContent).toBe("Import");
+    await waitFor(() => expect(document.querySelector(".lt-tour-section")?.textContent).toBe("Import"));
   });
 
   it("shows a People → Import card when switching tabs", async () => {
