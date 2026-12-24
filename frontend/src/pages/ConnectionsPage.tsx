@@ -85,7 +85,7 @@ export function ConnectionsPage() {
       <PageHeader
         eyebrow="People"
         title="Everyone you know"
-        description={`${plural(connections.length, "person", "people")} in your ledger.`}
+        description={`${plural(connections.length, "person", "people")} in your network.`}
         actions={
           <>
             <Link to="/connections/import" className="btn btn-secondary">

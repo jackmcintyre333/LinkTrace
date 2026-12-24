@@ -87,14 +87,14 @@ describe("onboarding tour", () => {
   it("opens the welcome modal for someone who hasn't seen it", async () => {
     me.mockResolvedValue(makeUser());
     renderApp();
-    expect(await screen.findByRole("heading", { name: "A ledger for the people you know." })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "A home for the people you know." })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start tour" })).toBeInTheDocument();
   });
 
   it("stays out of the way once it's been done", async () => {
     me.mockResolvedValue(makeUser({ onboarding_completed_at: "2026-12-01T10:00:00Z" }));
     renderApp();
-    await screen.findByText("Your ledger is empty");
+    await screen.findByText("No one here yet");
     expect(screen.queryByRole("button", { name: "Start tour" })).not.toBeInTheDocument();
     expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
   });
@@ -240,10 +240,10 @@ describe("onboarding tour", () => {
     vi.mocked(api.createConnection).mockResolvedValue({ id: "c9" } as Awaited<ReturnType<typeof api.createConnection>>);
     saveStep("form-submit");
     renderApp("/connections/new");
-    await popoverTitle("Add them to your ledger");
+    await popoverTitle("Add them to LinkTrace");
     expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("First name"), "Grace");
-    await userEvent.click(screen.getByRole("button", { name: "Add to ledger" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add person" }));
     expect(await popoverTitle("You're all set")).toBeInTheDocument();
     await waitFor(() => expect(location).toBe("/connections/c9"));
     await userEvent.click(screen.getByRole("button", { name: "Finish" }));
@@ -255,11 +255,11 @@ describe("onboarding tour", () => {
     vi.mocked(api.createConnection).mockRejectedValue(new Error("Server said no"));
     saveStep("form-submit");
     renderApp("/connections/new");
-    await popoverTitle("Add them to your ledger");
+    await popoverTitle("Add them to LinkTrace");
     await userEvent.type(screen.getByLabelText("First name"), "Grace");
-    await userEvent.click(screen.getByRole("button", { name: "Add to ledger" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add person" }));
     expect(await screen.findByText("Server said no")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Add them to your ledger" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Add them to LinkTrace" })).toBeInTheDocument();
     expect(location).toBe("/connections/new");
   });
 });

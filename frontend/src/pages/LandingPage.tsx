@@ -20,7 +20,7 @@ export function LandingPage() {
               Sign in
             </Link>
             <Link to="/register" className="btn btn-primary">
-              Get started
+              Start free trial
             </Link>
           </nav>
         </div>
@@ -37,7 +37,7 @@ export function LandingPage() {
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-8 text-sm text-ink-3 sm:flex-row sm:items-center sm:justify-between sm:px-8">
           <Wordmark className="text-ink" />
-          <p>A personal CRM for people who'd rather not lose touch.</p>
+          <p>Remember who you met, and when to say hello.</p>
         </div>
       </footer>
     </div>
@@ -50,7 +50,7 @@ function Hero() {
   return (
     <section className="mx-auto grid max-w-6xl items-center gap-14 px-5 pt-12 pb-20 sm:px-8 sm:pb-32 lg:grid-cols-[1.05fr_1fr] lg:gap-10 lg:pt-20 lg:pb-36">
       <div className="animate-rise">
-        <p className="eyebrow">A personal CRM for your network</p>
+        <p className="eyebrow">For important people you truly care about</p>
         <h1 className="mt-4 font-display text-[2.75rem] leading-[1.04] font-medium text-balance sm:text-6xl lg:text-[4.25rem]">
           Remember the people who matter, and <em className="text-accent">when</em> to say hello.
         </h1>
@@ -61,11 +61,8 @@ function Hero() {
         </p>
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <Link to="/register" className="btn btn-primary min-h-12 px-6 text-[15px]">
-            Start your ledger
+            Start free trial
             <Icon name="forward" />
-          </Link>
-          <Link to="/login" className="btn btn-ghost min-h-12 px-5 text-[15px]">
-            I have an account
           </Link>
         </div>
         <p className="mt-5 text-sm text-ink-3">Already keep a spreadsheet? Import it in a minute.</p>
@@ -158,7 +155,7 @@ function HowItWorks() {
     <section id="how" className="scroll-mt-20 border-y border-line bg-surface">
       <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8 lg:py-24">
         <h2 className="max-w-xl font-display text-3xl leading-tight font-medium text-balance sm:text-4xl">
-          A ledger for relationships, not a sales pipeline.
+          Made for keeping your connections close.
         </h2>
         <ol className="mt-12 grid gap-10 md:grid-cols-3 md:gap-8">
           {STEPS.map((s, i) => (
@@ -286,7 +283,7 @@ function GapsPreview() {
         </div>
       </div>
       <p className="mt-5 text-sm font-medium">Company</p>
-      <div className="mt-1.5 rounded-xl border border-mark bg-mark-soft px-3 py-2.5 text-sm text-ink-3">Ramp</div>
+      <div className="mt-1.5 rounded-xl border border-mark bg-mark-soft px-3 py-2.5 text-sm text-ink-3">Corvane</div>
       <p className="mt-4 text-sm font-medium">When you connected</p>
       <div className="mt-1.5 flex gap-2">
         <div className="flex-1 rounded-xl border border-mark bg-mark-soft px-3 py-2.5 text-sm text-ink-3">mm / dd / yyyy</div>
@@ -312,7 +309,7 @@ function TimelinePreview() {
         <span className="avatar avatar-5 size-10 text-[15px]">GO</span>
         <div>
           <p className="font-display text-lg font-medium leading-tight">Grace Okafor</p>
-          <p className="text-xs text-ink-3">VP Engineering at Figma</p>
+          <p className="text-xs text-ink-3">VP Engineering at Lumenfield</p>
         </div>
       </div>
       <ol className="relative space-y-5 before:absolute before:top-2 before:bottom-2 before:left-[5px] before:w-px before:bg-line-strong">
@@ -361,7 +358,7 @@ function EmailPreview() {
         <p className="mt-3 text-ink-2">
           It's time to follow up with <span className="font-medium text-ink">Maya Okafor</span>.
         </p>
-        <p className="mt-3 text-ink-2">Product Designer at Linear</p>
+        <p className="mt-3 text-ink-2">Product Designer at Quillmark</p>
         <p className="mt-1 text-ink-2">
           <span className="font-medium text-ink">Notes:</span> Coffee at the design meetup
         </p>
@@ -425,7 +422,7 @@ function FinalCta() {
           to="/register"
           className="btn mt-8 min-h-12 bg-on-accent px-6 text-[15px] text-accent hover:bg-on-accent/90"
         >
-          Create your account
+          Start free trial
           <Icon name="forward" />
         </Link>
       </div>

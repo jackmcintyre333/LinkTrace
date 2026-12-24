@@ -8,8 +8,6 @@ export function RegisterPage() {
   const { register } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -18,7 +16,7 @@ export function RegisterPage() {
     setLoading(true);
     setError(null);
     try {
-      await register(email, password, firstName || undefined, lastName || undefined);
+      await register(email, password);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed");
     } finally {
@@ -28,37 +26,10 @@ export function RegisterPage() {
 
   return (
     <AuthShell>
-      <h1 className="font-display text-3xl font-medium">Start your ledger</h1>
-      <p className="mt-2 text-ink-2">Keep track of who you've met and when to reach out again.</p>
+      <h1 className="font-display text-3xl font-medium">Start your free trial</h1>
+      <p className="mt-2 text-ink-2">14 days free. Cancel anytime in two clicks.</p>
 
       <form onSubmit={handleSubmit} className="mt-8 space-y-5">
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label htmlFor="first-name" className="label">
-              First name
-            </label>
-            <input
-              id="first-name"
-              autoComplete="given-name"
-              autoFocus
-              value={firstName}
-              onChange={(e) => setFirstName(e.target.value)}
-              className="input"
-            />
-          </div>
-          <div>
-            <label htmlFor="last-name" className="label">
-              Last name
-            </label>
-            <input
-              id="last-name"
-              autoComplete="family-name"
-              value={lastName}
-              onChange={(e) => setLastName(e.target.value)}
-              className="input"
-            />
-          </div>
-        </div>
         <div>
           <label htmlFor="email" className="label">
             Email
@@ -68,6 +39,7 @@ export function RegisterPage() {
             type="email"
             required
             autoComplete="email"
+            autoFocus
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             className="input"
@@ -96,7 +68,7 @@ export function RegisterPage() {
         {error && <Alert>{error}</Alert>}
 
         <button type="submit" disabled={loading} className="btn btn-primary w-full">
-          {loading ? "Creating account…" : "Create account"}
+          {loading ? "Creating account…" : "Start free trial"}
         </button>
       </form>
 

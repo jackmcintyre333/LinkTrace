@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Wordmark } from "./Layout";
 
-// A few made-up ledger lines that show what the app does without a screenshot.
+// A few made-up sample people that show what the app does without a screenshot.
 const SAMPLE = [
   { initials: "MO", tone: 1, name: "Maya Okafor", note: "Coffee at the design meetup", when: "Due today", due: true },
   { initials: "TR", tone: 2, name: "Tomás Rivera", note: "Intro to his team lead", when: "in 3 weeks", due: false },

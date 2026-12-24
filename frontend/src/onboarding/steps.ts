@@ -107,7 +107,7 @@ export function buildSteps(form: FormSnapshot | null): TourStep[] {
       nav: true,
       title: "People",
       description:
-        "Everyone you know lives here: one ledger, with how you met, what you talked about and when you last spoke.",
+        "Everyone you know lives here, with how you met, what you talked about and when you last spoke.",
     },
     {
       id: "people-search",
@@ -245,15 +245,15 @@ export function buildSteps(form: FormSnapshot | null): TourStep[] {
       id: "form-submit",
       route: NEW,
       anchors: ["form-submit"],
-      title: "Add them to your ledger",
-      description: "Click “Add to ledger” to save. You can change anything later.",
+      title: "Add them to LinkTrace",
+      description: "Click “Add person” to save. You can change anything later.",
       waitForUser: true,
     },
     {
       id: "done",
       title: "You're all set",
       description:
-        "That's your first person in the ledger. Add people as you meet them, or import a sheet, and LinkTrace will tell you when it's time to reach out.",
+        "That's your first person added. Add people as you meet them, or import a sheet, and LinkTrace will tell you when it's time to reach out.",
       final: true,
     },
   ];
