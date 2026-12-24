@@ -77,7 +77,12 @@ spec:
   duration: 3m
 ---
 # 7. api memory pressure: 450 MB extra inside the 512 Mi limit. Expect: the
-#    pod is OOM-killed and restarts; errors only for its restart time.
+#    container hits its limit and the OOM killer acts; errors only while the
+#    api restarts, if it is the process killed.
+#    oomScoreAdj: Chaos Mesh's default (-1000) shields the stressor from the
+#    OOM killer, so the hog can't be killed: the container thrashes swap and
+#    takes the 2 GB node (and its API server) down with it, which ended the
+#    first CI run. 1000 makes the stressor the first to go instead.
 apiVersion: chaos-mesh.org/v1alpha1
 kind: StressChaos
 metadata: {name: api-memory, namespace: linktrace}
@@ -85,7 +90,7 @@ spec:
   mode: one
   selector: {labelSelectors: {app.kubernetes.io/name: api}}
   stressors:
-    memory: {workers: 1, size: 450MB}
+    memory: {workers: 1, size: 450MB, oomScoreAdj: 1000}
   duration: 3m
 ---
 # 8. CPU hog on the api pod for 5 min. Expect: the HPA adds replicas within

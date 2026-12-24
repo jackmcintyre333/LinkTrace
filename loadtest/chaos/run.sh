@@ -19,20 +19,68 @@ if [[ $name == node-reboot ]]; then
   exit 0
 fi
 
-kubectl annotate ns linktrace chaos-mesh.org/inject=enabled --overwrite >/dev/null
+# A fault can starve the node until its API server stops answering for a while
+# (api-memory did in CI: "TLS handshake timeout" through the port forward).
+# Wait for it to come back instead of aborting the run.
+api_ok() { kubectl --request-timeout=10s get --raw /readyz >/dev/null 2>&1; }
+api_up() {
+  api_ok && return 0
+  local t0 now
+  t0=$(date +%s)
+  stamp "Kubernetes API unreachable; waiting up to ${API_WAIT:-600}s" >&2
+  until api_ok; do
+    now=$(date +%s)
+    (( now - t0 < ${API_WAIT:-600} )) || { stamp "ERROR: Kubernetes API still unreachable after ${API_WAIT:-600}s" >&2; return 1; }
+    sleep 5
+  done
+  stamp "Kubernetes API back after $(( $(date +%s) - t0 ))s" >&2
+}
+# kubectl in the namespace, retried only while the API is unreachable: a real
+# failure (timeout, not found) with the API up returns at once.
+k() {
+  local _
+  for _ in 1 2 3; do
+    kubectl -n linktrace "$@" && return 0
+    api_ok && return 1
+    api_up || return 1
+  done
+  return 1
+}
+
+doc_file=$(mktemp)
+applied=""
+# Never leave a fault behind, whatever stops this script: the next experiment
+# would run on top of it.
+cleanup() {
+  rm -f "$doc_file"
+  [[ -n $applied ]] || return 0
+  api_up || return 0
+  if ! k delete "$kind/$name" --ignore-not-found --timeout=60s >/dev/null 2>&1; then
+    k patch "$kind/$name" --type=merge -p '{"metadata":{"finalizers":[]}}' >/dev/null 2>&1 || true
+    stamp "WARNING: Chaos Mesh could not confirm the fault was undone; check the pods"
+  fi
+}
+trap cleanup EXIT
+
+k annotate ns linktrace chaos-mesh.org/inject=enabled --overwrite >/dev/null
 # Pick the one document with this name out of the multi-document file.
 doc=$(awk -v n="name: $name," 'BEGIN{RS="---"} index($0, n){print}' "$here/experiments.yaml")
 [[ -n $doc ]] || { echo "no experiment named $name" >&2; exit 1; }
+printf '%s\n' "$doc" >"$doc_file"  # a file, so a retried apply can read it again
 duration=$(sed -n 's/^  duration: *//p' <<<"$doc")
 
 kind=$(sed -n 's/^kind: *//p' <<<"$doc" | tr '[:upper:]' '[:lower:]')
 
 stamp "start"
-kubectl apply -f - <<<"$doc"
-# A fault that never lands would read as "survived": check that it did.
-if ! kubectl -n linktrace wait "$kind/$name" --for=condition=AllInjected --timeout=60s >/dev/null 2>&1; then
+applied=1
+k apply -f "$doc_file"
+# A fault that never lands would read as "survived": check that it did. If
+# the check failed because the API went away, ask again once it is back.
+injected() { kubectl -n linktrace wait "$kind/$name" --for=condition=AllInjected --timeout=60s >/dev/null 2>&1; }
+if ! injected && ! { ! api_ok && api_up && injected; }; then
   stamp "NOT INJECTED - result invalid. Chaos Mesh events:"
-  kubectl -n linktrace describe "$kind/$name" | sed -n '/Events/,$p' | tail -5 | tee -a "$log"
+  # Indented: report.py reads only the timestamped lines of the log.
+  { k describe "$kind/$name" | sed -n '/Events/,$p' | tail -5 | sed 's/^/  /' | tee -a "$log"; } || true
 fi
 # Pod kills are instant; network/stress run for their duration.
 case $duration in
@@ -42,15 +90,19 @@ case $duration in
 esac
 # Deleting waits for Chaos Mesh to undo the fault. If it can't (its finalizer
 # hangs), drop the finalizer so the run never blocks, and say so.
-if ! kubectl -n linktrace delete "$kind/$name" --timeout=60s >/dev/null 2>&1; then
-  kubectl -n linktrace patch "$kind/$name" --type=merge -p '{"metadata":{"finalizers":[]}}' >/dev/null
+api_up
+if ! k delete "$kind/$name" --ignore-not-found --timeout=60s >/dev/null 2>&1; then
+  k patch "$kind/$name" --type=merge -p '{"metadata":{"finalizers":[]}}' >/dev/null 2>&1 || true
   stamp "WARNING: Chaos Mesh could not confirm the fault was undone; check the pods"
 fi
+applied=""
 stamp "end (fault removed)"
 
-# Recovery: until every app Deployment and Postgres is ready again.
+# Recovery: until every app Deployment and Postgres is ready again (counting
+# any time the API server itself was down).
 start=$(date +%s)
-kubectl -n linktrace rollout status deploy/api --timeout=600s >/dev/null
-kubectl -n linktrace rollout status deploy/frontend --timeout=600s >/dev/null
-kubectl -n linktrace rollout status statefulset/postgres --timeout=600s >/dev/null
+api_up
+for w in deploy/api deploy/frontend statefulset/postgres; do
+  k rollout status "$w" --timeout=600s >/dev/null || { stamp "NOT RECOVERED: $w not ready within 600s"; exit 1; }
+done
 stamp "recovered: pods ready $(( $(date +%s) - start ))s after the fault ended"
