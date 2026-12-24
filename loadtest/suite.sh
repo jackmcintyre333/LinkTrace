@@ -92,8 +92,19 @@ else
   # sampler and the chaos runner then all work from this machine.
   export KUBECONFIG=$results/.kubeconfig
   on_replica "cat /etc/rancher/k3s/k3s.yaml" | sed 's#https://127.0.0.1:6443#https://127.0.0.1:16443#' >"$KUBECONFIG"
-  aws ssm start-session --target "$instance" --document-name AWS-StartPortForwardingSession \
-    --parameters '{"portNumber":["6443"],"localPortNumber":["16443"]}' >"$results/$run/port-forward.log" 2>&1 &
+  # The SSM session can drop (a fault that starves the node can end it):
+  # reopen it whenever it exits, for as long as the suite runs.
+  (
+    trap 'kill "$child" 2>/dev/null; exit 0' TERM
+    while true; do
+      aws ssm start-session --target "$instance" --document-name AWS-StartPortForwardingSession \
+        --parameters '{"portNumber":["6443"],"localPortNumber":["16443"]}' >>"$results/$run/port-forward.log" 2>&1 &
+      child=$!
+      wait "$child" || true
+      echo "$(date -u +%FT%TZ) port forward exited; reopening" >>"$results/$run/port-forward.log"
+      sleep 5
+    done
+  ) &
   pf_pid=$!
   until kubectl get ns linktrace >/dev/null 2>&1; do sleep 2; done
   log "connected to the replica's cluster"
@@ -182,7 +193,11 @@ for profile in "${profiles[@]}"; do
     sleep "${GAP:-120}"  # a clean baseline first
     for e in $experiments; do
       log "fault: $e"
-      CHAOS_LOG=$dir/chaos.log bash chaos/run.sh "$e" | sed 's/^/    /'
+      # One experiment failing must not end the session: log it and go on,
+      # so the rest still run and the report is still written.
+      if ! CHAOS_LOG=$dir/chaos.log bash chaos/run.sh "$e" 2>&1 | sed -u 's/^/    /'; then
+        log "fault $e: run.sh failed (see above); continuing"
+      fi
       sleep "${GAP:-120}"
     done
     docker kill --signal=SIGINT lt-k6 >/dev/null

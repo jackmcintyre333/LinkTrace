@@ -78,7 +78,10 @@ def load_chaos(path):
         parts = line.split(" ", 2)
         if len(parts) < 3:
             continue
-        ts = int(datetime.strptime(parts[0], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC).timestamp())
+        try:  # skip lines that aren't run.sh stamps (e.g. Chaos Mesh event dumps)
+            ts = int(datetime.strptime(parts[0], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC).timestamp())
+        except ValueError:
+            continue
         if parts[2] == "start" or parts[2] == "reboot":
             faults[parts[1]] = {"name": parts[1], "start": ts, "end": ts + 60}
         elif parts[2].startswith("end") and parts[1] in faults:
