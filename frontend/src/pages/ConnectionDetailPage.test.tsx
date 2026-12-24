@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +18,12 @@ vi.mock("../api/client", () => ({
     deleteConnection: vi.fn(),
   },
 }));
+
+let authUser: { first_name: string | null; last_name: string | null } | null = {
+  first_name: "Ada",
+  last_name: "Byron",
+};
+vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ user: authUser }) }));
 
 // The real form is covered by its own tests; this stub exposes the props the page passes.
 vi.mock("../components/InteractionForm", async (importOriginal) => ({
@@ -165,12 +171,15 @@ describe("ConnectionDetailPage", () => {
   });
 
   it("deletes after confirming, reloads and selects the newest", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     renderPage("/connections/c1?interaction=email");
     await screen.findByRole("list", { name: /Interactions/ });
     mocked.listInteractions.mockResolvedValue([meeting, added]);
 
     await userEvent.click(within(detail()).getByRole("button", { name: /Delete/ }));
+    const dialog = screen.getByRole("dialog", { name: "Delete this interaction?" });
+    expect(dialog).toHaveTextContent("This cannot be undone.");
+    expect(mocked.deleteInteraction).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     expect(mocked.deleteInteraction).toHaveBeenCalledWith("c1", "email");
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Email/ })).not.toBeInTheDocument());
     expect(pressed()[0]).toHaveTextContent("Meeting");
@@ -178,13 +187,24 @@ describe("ConnectionDetailPage", () => {
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/connections\/c1$/));
   });
 
+  it("keeps the interaction when the delete is cancelled", async () => {
+    renderPage("/connections/c1?interaction=email");
+    await screen.findByRole("list", { name: /Interactions/ });
+    await userEvent.click(within(detail()).getByRole("button", { name: /Delete/ }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mocked.deleteInteraction).not.toHaveBeenCalled();
+    expect(detail()).toHaveTextContent("Sent intro");
+  });
+
   it("shows the API error when a delete is refused", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     mocked.deleteInteraction.mockRejectedValue(new Error("System entries can't be deleted"));
     renderPage("/connections/c1?interaction=email");
     await screen.findByRole("list", { name: /Interactions/ });
     await userEvent.click(within(detail()).getByRole("button", { name: /Delete/ }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("System entries can't be deleted")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("edits inline and reloads", async () => {
@@ -491,29 +511,49 @@ describe("ConnectionDetailPage, person-level actions", () => {
     expect(await screen.findByText("Failed to load connection")).toBeInTheDocument();
   });
 
+  const confirmPersonDelete = async () =>
+    userEvent.click(
+      within(screen.getByRole("dialog", { name: "Delete this person?" })).getByRole("button", { name: "Delete" }),
+    );
+
   it("deletes the person after confirming and goes back to People", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     renderWithList();
     await userEvent.click(await screen.findByRole("button", { name: "Delete connection" }));
+    expect(screen.getByRole("dialog", { name: "Delete this person?" })).toHaveTextContent(
+      "Ada Lovelace and all of their interactions will be removed. This cannot be undone.",
+    );
+    expect(mocked.deleteConnection).not.toHaveBeenCalled();
+    await confirmPersonDelete();
     expect(mocked.deleteConnection).toHaveBeenCalledWith("c1");
     expect(await screen.findByText("People list")).toBeInTheDocument();
   });
 
-  it("keeps the person when the confirmation is declined", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(false);
+  it("keeps the person when the confirmation is cancelled", async () => {
     renderWithList();
     await userEvent.click(await screen.findByRole("button", { name: "Delete connection" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mocked.deleteConnection).not.toHaveBeenCalled();
+  });
+
+  it("closes on Escape without deleting", async () => {
+    renderWithList();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete connection" }));
+    fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(mocked.deleteConnection).not.toHaveBeenCalled();
   });
 
   it("shows why a delete failed, generic or not", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     mocked.deleteConnection.mockRejectedValueOnce(new Error("Locked")).mockRejectedValueOnce("x");
     renderWithList();
     const button = await screen.findByRole("button", { name: "Delete connection" });
     await userEvent.click(button);
+    await confirmPersonDelete();
     expect(await screen.findByText("Locked")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await userEvent.click(button);
+    await confirmPersonDelete();
     expect(await screen.findByText("Delete failed")).toBeInTheDocument();
   });
 
@@ -564,5 +604,29 @@ describe("ConnectionDetailPage, person-level actions", () => {
     mocked.getConnection.mockResolvedValue(makeConnection({ status: "pending", first_name: null }));
     renderWithList();
     expect(await screen.findByText("Log an interaction to connect with this person and schedule a follow-up")).toBeInTheDocument();
+  });
+
+  describe("message drafter", () => {
+    beforeEach(() => {
+      authUser = { first_name: "Ada", last_name: "Byron" };
+    });
+
+    it("offers a draft addressed to the person and signed by the user", async () => {
+      renderPage();
+      const toggle = await screen.findByRole("button", { name: /write/i });
+      await userEvent.click(toggle);
+      const body = screen.getByRole("textbox", { name: /message/i }) as HTMLTextAreaElement;
+      expect(body.value).toContain("Ada Byron");
+      expect(body.value).not.toContain("{{");
+    });
+
+    it("leaves a blank to fill when the user has no name", async () => {
+      authUser = { first_name: null, last_name: null };
+      renderPage();
+      await userEvent.click(await screen.findByRole("button", { name: /write/i }));
+      const body = screen.getByRole("textbox", { name: /message/i }) as HTMLTextAreaElement;
+      expect(body.value).toContain("[Your name]");
+      expect(body.value).not.toContain("Unnamed connection");
+    });
   });
 });

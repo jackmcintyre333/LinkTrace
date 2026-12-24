@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import { DEFAULT_FOLLOWUP, followupIso, localDay, type FollowupValue } from "../lib/followup";
 import { daysFromToday, formatDate, formatDay, relativeDay } from "../lib/utils";
 import type { Connection } from "../types";
+import { ConfirmModal } from "./ConfirmModal";
 import { FollowupPicker } from "./FollowupPicker";
 import { Alert } from "./ui";
 
@@ -20,6 +21,7 @@ export function FollowUpCard({ connection, onUpdated }: FollowUpCardProps) {
   const [followup, setFollowup] = useState<FollowupValue>(DEFAULT_FOLLOWUP);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
 
   const save = async (next_followup_at: string | null) => {
     setSaving(true);
@@ -51,10 +53,9 @@ export function FollowUpCard({ connection, onUpdated }: FollowUpCardProps) {
     void save(when);
   };
 
-  const remove = () => {
-    if (window.confirm("Remove this follow-up? You won't get a reminder for this person.")) {
-      void save(null);
-    }
+  const remove = async () => {
+    await save(null);
+    setConfirmingRemove(false);
   };
 
   return (
@@ -98,11 +99,23 @@ export function FollowUpCard({ connection, onUpdated }: FollowUpCardProps) {
                 {next ? "Edit" : "Set follow-up"}
               </button>
               {next && (
-                <button type="button" onClick={remove} disabled={saving} className="btn btn-ghost btn-sm">
+                <button type="button" onClick={() => setConfirmingRemove(true)} disabled={saving} className="btn btn-ghost btn-sm">
                   Remove
                 </button>
               )}
             </div>
+            {confirmingRemove && (
+              <ConfirmModal
+                title="Remove this follow-up?"
+                confirmLabel="Remove"
+                busyLabel="Removing…"
+                busy={saving}
+                onConfirm={() => void remove()}
+                onCancel={() => setConfirmingRemove(false)}
+              >
+                You won't get a reminder for {connection.first_name || "this person"}.
+              </ConfirmModal>
+            )}
           </>
         )}
       </div>

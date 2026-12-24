@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
@@ -48,18 +48,36 @@ describe("FollowUpCard", () => {
   });
 
   it("removes the follow-up after confirming", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const { onUpdated } = setup();
     await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    const dialog = screen.getByRole("dialog", { name: "Remove this follow-up?" });
+    expect(dialog).toHaveTextContent("You won't get a reminder for Ada.");
+    expect(updateConnection).not.toHaveBeenCalled();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
     expect(updateConnection).toHaveBeenCalledWith("c1", { next_followup_at: null });
     expect(onUpdated).toHaveBeenCalledWith(saved);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("keeps the follow-up when removal is cancelled", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     setup();
     await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(updateConnection).not.toHaveBeenCalled();
+  });
+
+  it("closes the dialog and shows the error when removal fails", async () => {
+    updateConnection.mockRejectedValue(new Error("Locked"));
+    const { onUpdated } = setup(makeConnection({ first_name: null, next_followup_at: nineAmIn(20) }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("You won't get a reminder for this person.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    expect(await screen.findByText("Locked")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(onUpdated).not.toHaveBeenCalled();
   });
 
   it("offers to set one when none is scheduled", async () => {

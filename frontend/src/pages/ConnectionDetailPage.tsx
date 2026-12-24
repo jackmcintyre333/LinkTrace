@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { ConnectionForm } from "../components/ConnectionForm";
 import { FollowUpCard } from "../components/FollowUpCard";
 import { Icon, type IconName } from "../components/Icon";
 import { InteractionDetail } from "../components/InteractionDetail";
 import { InteractionForm } from "../components/InteractionForm";
+import { MessageDrafter } from "../components/MessageDrafter";
 import { MissingInfoForm } from "../components/MissingInfoForm";
 import { Modal } from "../components/Modal";
 import { StatusBadge } from "../components/StatusBadge";
 import { chronological, isSystemEntry, prefersReducedMotion, Timeline, useIsSmallScreen } from "../components/Timeline";
 import { Alert, Avatar, Loading } from "../components/ui";
+import { useAuth } from "../context/AuthContext";
 import { localDay } from "../lib/followup";
 import { connectionName, roleLine } from "../lib/utils";
 import type { Connection, ConnectionUpdate, Interaction } from "../types";
@@ -18,6 +21,7 @@ import type { Connection, ConnectionUpdate, Interaction } from "../types";
 export function ConnectionDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [connection, setConnection] = useState<Connection | null>(null);
   const [interactions, setInteractions] = useState<Interaction[]>([]);
   const [editing, setEditing] = useState(false);
@@ -26,6 +30,7 @@ export function ConnectionDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const logRef = useRef<HTMLElement>(null);
   const gapsRef = useRef<HTMLElement>(null);
@@ -95,7 +100,7 @@ export function ConnectionDetailPage() {
   };
 
   const handleDelete = async () => {
-    if (!id || !confirm("Delete this connection? This cannot be undone.")) return;
+    if (!id) return;
     setDeleting(true);
     try {
       await api.deleteConnection(id);
@@ -103,6 +108,7 @@ export function ConnectionDetailPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Delete failed");
       setDeleting(false);
+      setConfirmingDelete(false);
     }
   };
 
@@ -225,7 +231,7 @@ export function ConnectionDetailPage() {
             </button>
             <button
               type="button"
-              onClick={() => void handleDelete()}
+              onClick={() => setConfirmingDelete(true)}
               disabled={deleting}
               className="btn btn-danger"
               aria-label="Delete connection"
@@ -235,6 +241,17 @@ export function ConnectionDetailPage() {
             </button>
           </div>
         </div>
+
+        {confirmingDelete && (
+          <ConfirmModal
+            title="Delete this person?"
+            busy={deleting}
+            onConfirm={() => void handleDelete()}
+            onCancel={() => setConfirmingDelete(false)}
+          >
+            {name} and all of their interactions will be removed. This cannot be undone.
+          </ConfirmModal>
+        )}
       </header>
 
       {/* On phones the gaps come first, so status is settled before logging. */}
@@ -353,6 +370,11 @@ export function ConnectionDetailPage() {
           {!small && showFollowUp && followUp}
 
           {!logFormOnTop && logForm}
+
+          <MessageDrafter
+            connection={connection}
+            senderName={[user?.first_name, user?.last_name].filter(Boolean).join(" ") || null}
+          />
         </aside>
       </div>
     </div>
