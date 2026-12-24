@@ -26,6 +26,7 @@ Analytics instead.
 | `onboarding_completed` | `POST /auth/me/onboarding` with `outcome: "completed"` | `user_id`, `step`, `replay` |
 | `onboarding_skipped` | `POST /auth/me/onboarding` with `outcome: "skipped"` | `user_id`, `step`, `replay` |
 | `reminder_sent` | reminder worker, after Resend accepts the email | `user_id` |
+| `checkout_started` | `POST /billing/checkout` | `user_id`, `founding`, `trial` |
 
 Every event also has `type: "business_event"`, `event` and `ts` (UTC, to the
 second).

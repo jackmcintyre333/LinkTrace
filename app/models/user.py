@@ -38,13 +38,9 @@ class User(Base, TimestampMixin):
     subscription_status: Mapped[str | None] = mapped_column(String(32))
     trial_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     current_period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    cancel_at_period_end: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=false(), nullable=False
-    )
+    cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     # True while the subscription is on the founding price ($5/mo for life).
-    is_founding_member: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=false(), nullable=False
-    )
+    is_founding_member: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
 
     # passive_deletes hands child cleanup to the database's ON DELETE CASCADE.
     # Without it, deleting a user makes SQLAlchemy first UPDATE every child row
