@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Icon, type IconName } from "../components/Icon";
 import { Wordmark } from "../components/Layout";
+import { SiteFooter } from "../components/SiteFooter";
 
 /** Public front page for signed-out visitors. Every preview is drawn in HTML, not a screenshot. */
 export function LandingPage() {
@@ -34,12 +35,7 @@ export function LandingPage() {
         <FinalCta />
       </main>
 
-      <footer className="border-t border-line">
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-8 text-sm text-ink-3 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-          <Wordmark className="text-ink" />
-          <p>Remember who you met, and when to say hello.</p>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

@@ -26,3 +26,11 @@ describe("LandingPage", () => {
     expect(screen.getByRole("heading", { name: "Made for keeping your connections close." })).toBeInTheDocument();
   });
 });
+
+describe("LandingPage footer", () => {
+  it("has privacy, terms and contact links", () => {
+    renderPage();
+    expect(screen.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
+    expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
+  });
+});

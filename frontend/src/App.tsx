@@ -12,6 +12,8 @@ import { ReviewMissingInfoPage } from "./pages/ReviewMissingInfoPage";
 import { ConnectionDetailPage } from "./pages/ConnectionDetailPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { EmailLinkPage } from "./pages/EmailLinkPage";
+import { PrivacyPage } from "./pages/PrivacyPage";
+import { TermsPage } from "./pages/TermsPage";
 import { OnboardingProvider } from "./onboarding/OnboardingContext";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -71,6 +73,9 @@ export default function App() {
           </PublicOnlyRoute>
         }
       />
+      {/* Legal pages: readable signed in or out. */}
+      <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/terms" element={<TermsPage />} />
       {/* Opened from links in emails; work whether or not you are signed in. */}
       <Route path="/notifications/confirm" element={<EmailLinkPage action="confirm" />} />
       <Route
