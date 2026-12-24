@@ -26,11 +26,11 @@ def test_health_stays_up_when_redis_is_down(tmp_path):
     assert response.json() == {"status": "ok", "redis": "down"}
 
 
-def _register(client, email="user@example.com", password="securepass123"):
+def _register(client, email="user@example.com", password="Securepass123!"):
     client.post("/auth/register", json={"email": email, "password": password})
 
 
-def _login(client, email="user@example.com", password="securepass123", ip=None):
+def _login(client, email="user@example.com", password="Securepass123!", ip=None):
     headers = {"X-Forwarded-For": ip} if ip else {}
     return client.post("/auth/login", json={"email": email, "password": password}, headers=headers)
 
@@ -200,11 +200,11 @@ def test_register_limited_per_ip(redis_client, monkeypatch):
     for i in range(2):
         assert (
             redis_client.post(
-                "/auth/register", json={"email": f"u{i}@example.com", "password": "securepass123"}
+                "/auth/register", json={"email": f"u{i}@example.com", "password": "Securepass123!"}
             ).status_code
             == 201
         )
-    blocked = redis_client.post("/auth/register", json={"email": "u9@example.com", "password": "securepass123"})
+    blocked = redis_client.post("/auth/register", json={"email": "u9@example.com", "password": "Securepass123!"})
     assert blocked.status_code == 429
 
 

@@ -180,6 +180,16 @@ export interface TokenResponse {
   token_type: string;
 }
 
+export interface GoogleTokenResponse extends TokenResponse {
+  /** True when this sign-in created the account. */
+  created: boolean;
+}
+
+export interface AuthConfig {
+  /** Null when Google sign-in is off on the server. */
+  google_client_id: string | null;
+}
+
 export type ImportField =
   | "name"
   | "first_name"

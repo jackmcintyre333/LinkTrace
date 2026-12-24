@@ -2,8 +2,10 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { AuthShell } from "../components/AuthShell";
+import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { Alert } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
+import { PASSWORD_RULES, isStrongPassword } from "../lib/passwordRules";
 import { redirectTo } from "../lib/redirect";
 import { priceAfterTrial } from "../lib/trialCopy";
 
@@ -13,9 +15,15 @@ export function RegisterPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // Show the checklist as a warning only after a submit attempt.
+  const [triedSubmit, setTriedSubmit] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!isStrongPassword(password)) {
+      setTriedSubmit(true);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -37,6 +45,8 @@ export function RegisterPage() {
     <AuthShell>
       <h1 className="font-display text-3xl font-medium">Start your free trial</h1>
       <p className="mt-2 text-ink-2">14 days free. Cancel anytime in two clicks.</p>
+
+      <GoogleSignInButton onError={setError} />
 
       <form onSubmit={handleSubmit} className="mt-8 space-y-5">
         <div>
@@ -62,16 +72,27 @@ export function RegisterPage() {
             id="password"
             type="password"
             required
-            minLength={8}
             autoComplete="new-password"
             aria-describedby="password-hint"
+            aria-invalid={triedSubmit && !isStrongPassword(password)}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             className="input"
           />
-          <p id="password-hint" className="hint">
-            At least 8 characters.
-          </p>
+          <ul id="password-hint" className="hint mt-2 space-y-1" aria-live="polite">
+            {PASSWORD_RULES.map((rule) => {
+              const ok = rule.test(password);
+              return (
+                <li
+                  key={rule.label}
+                  className={ok ? "text-accent" : triedSubmit ? "text-danger" : undefined}
+                >
+                  <span aria-hidden="true">{ok ? "✓" : "•"}</span> {rule.label}
+                  <span className="sr-only">{ok ? " (met)" : " (not met)"}</span>
+                </li>
+              );
+            })}
+          </ul>
         </div>
 
         {error && <Alert>{error}</Alert>}

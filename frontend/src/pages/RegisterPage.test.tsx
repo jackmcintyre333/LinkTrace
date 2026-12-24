@@ -13,7 +13,9 @@ let billingConfig: BillingConfig | null = null;
 vi.mock("../context/AuthContext", () => ({
   useAuth: () => ({ register, billingConfig, billingEnabled: billingConfig?.enabled ?? false }),
 }));
-vi.mock("../api/client", () => ({ api: { startCheckout: vi.fn() } }));
+vi.mock("../api/client", () => ({
+  api: { startCheckout: vi.fn(), authConfig: vi.fn().mockResolvedValue({ google_client_id: null }) },
+}));
 vi.mock("../lib/redirect", () => ({ redirectTo: vi.fn() }));
 
 const config = (founding_remaining: number): BillingConfig => ({
@@ -52,9 +54,9 @@ describe("RegisterPage", () => {
   it("redirects to checkout url after creating the account", async () => {
     renderPage();
     await userEvent.type(screen.getByLabelText(/email/i), "new@example.com");
-    await userEvent.type(screen.getByLabelText(/password/i), "securepass123");
+    await userEvent.type(screen.getByLabelText(/password/i), "Securepass123!");
     await userEvent.click(screen.getByRole("button", { name: /start free trial/i }));
-    expect(register).toHaveBeenCalledWith("new@example.com", "securepass123");
+    expect(register).toHaveBeenCalledWith("new@example.com", "Securepass123!");
     expect(api.startCheckout).toHaveBeenCalled();
     expect(redirectTo).toHaveBeenCalledWith("https://checkout.stripe.test/s");
   });
@@ -72,11 +74,22 @@ describe("RegisterPage", () => {
     expect(screen.getByText(/you'll add a card/i)).toHaveTextContent("then $8/mo. Cancel anytime.");
   });
 
+  it("blocks a weak password and says what is missing", async () => {
+    renderPage();
+    await userEvent.type(screen.getByLabelText(/email/i), "new@example.com");
+    await userEvent.type(screen.getByLabelText(/password/i), "password1");
+    await userEvent.click(screen.getByRole("button", { name: /start free trial/i }));
+    expect(register).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/password/i)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(/an uppercase letter/i)).toHaveTextContent("(not met)");
+    expect(screen.getByText(/a number/i)).toHaveTextContent("(met)");
+  });
+
   it("skips checkout when billing is off", async () => {
     billingConfig = null;
     renderPage();
     await userEvent.type(screen.getByLabelText(/email/i), "new@example.com");
-    await userEvent.type(screen.getByLabelText(/password/i), "securepass123");
+    await userEvent.type(screen.getByLabelText(/password/i), "Securepass123!");
     await userEvent.click(screen.getByRole("button", { name: /start free trial/i }));
     expect(register).toHaveBeenCalled();
     expect(api.startCheckout).not.toHaveBeenCalled();

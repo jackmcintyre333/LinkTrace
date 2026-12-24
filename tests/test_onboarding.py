@@ -8,7 +8,7 @@ def test_new_user_has_not_onboarded(client, auth_headers):
 
 
 def test_register_response_includes_field(client):
-    resp = client.post("/auth/register", json={"email": "new@example.com", "password": "securepass123"})
+    resp = client.post("/auth/register", json={"email": "new@example.com", "password": "Securepass123!"})
     assert resp.status_code == 201
     body = resp.json()
     assert "onboarding_completed_at" in body

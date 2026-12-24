@@ -16,14 +16,14 @@ def test_healthcheck(tmp_path):
 def test_register_and_login(client):
     response = client.post(
         "/auth/register",
-        json={"email": "new@example.com", "password": "password123"},
+        json={"email": "new@example.com", "password": "Password123!"},
     )
     assert response.status_code == 201
     assert response.json()["email"] == "new@example.com"
 
     login = client.post(
         "/auth/login",
-        json={"email": "new@example.com", "password": "password123"},
+        json={"email": "new@example.com", "password": "Password123!"},
     )
     assert login.status_code == 200
     assert "access_token" in login.json()
@@ -233,8 +233,8 @@ def test_status_change_cannot_be_logged_by_client(client, auth_headers):
 def test_logout_revokes_existing_tokens(client):
     # Security audit 2026-12-21 (X-e3cc35c9f3): logout used to clear only the
     # browser copy, leaving the token valid for its full lifetime.
-    client.post("/auth/register", json={"email": "bye@example.com", "password": "securepass123"})
-    token = client.post("/auth/login", json={"email": "bye@example.com", "password": "securepass123"}).json()[
+    client.post("/auth/register", json={"email": "bye@example.com", "password": "Securepass123!"})
+    token = client.post("/auth/login", json={"email": "bye@example.com", "password": "Securepass123!"}).json()[
         "access_token"
     ]
     headers = {"Authorization": f"Bearer {token}"}
@@ -244,7 +244,7 @@ def test_logout_revokes_existing_tokens(client):
     assert client.get("/auth/me", headers=headers).status_code == 401
     assert client.get("/connections", headers=headers).status_code == 401
 
-    fresh = client.post("/auth/login", json={"email": "bye@example.com", "password": "securepass123"}).json()[
+    fresh = client.post("/auth/login", json={"email": "bye@example.com", "password": "Securepass123!"}).json()[
         "access_token"
     ]
     assert client.get("/auth/me", headers={"Authorization": f"Bearer {fresh}"}).status_code == 200
@@ -257,8 +257,8 @@ def test_token_without_version_still_works(client):
     from app.auth.jwt import ALGORITHM
     from app.config import settings
 
-    client.post("/auth/register", json={"email": "old@example.com", "password": "securepass123"})
-    me = client.post("/auth/login", json={"email": "old@example.com", "password": "securepass123"}).json()[
+    client.post("/auth/register", json={"email": "old@example.com", "password": "Securepass123!"})
+    me = client.post("/auth/login", json={"email": "old@example.com", "password": "Securepass123!"}).json()[
         "access_token"
     ]
     sub = jwt.decode(me, options={"verify_signature": False})["sub"]

@@ -7,6 +7,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/linktrace"
     secret_key: str = "change-me-in-production-use-openssl-rand-hex-32"
     access_token_expire_minutes: int = 60 * 24 * 7
+    # OAuth client ID from Google Cloud Console (a "Web application" client).
+    # Without it, "Sign in with Google" is hidden and /auth/google refuses.
+    google_client_id: str | None = None
     # Default follow-up, in calendar months after the connected/interaction date.
     followup_months: int = 6
     linkedin_enrichment_api_url: str | None = None

@@ -1,4 +1,5 @@
 import type {
+  AuthConfig,
   BillingConfig,
   Connection,
   ConnectionCreate,
@@ -17,6 +18,7 @@ import type {
   NotificationSettings,
   ReminderItem,
   SubscribeResponse,
+  GoogleTokenResponse,
   TokenResponse,
   User,
 } from "../types";
@@ -117,6 +119,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ email, password }),
     }, false),
+
+  loginWithGoogle: (credential: string) =>
+    request<GoogleTokenResponse>("/auth/google", {
+      method: "POST",
+      body: JSON.stringify({ credential }),
+    }, false),
+
+  authConfig: () => request<AuthConfig>("/auth/config", {}, false),
 
   // Revokes this user's tokens on the server; clearing localStorage alone
   // would leave a copied token valid until it expires.
