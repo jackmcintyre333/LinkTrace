@@ -1,11 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { api } from "../api/client";
 import { AuthShell } from "../components/AuthShell";
 import { Alert } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
+import { redirectTo } from "../lib/redirect";
+import { priceAfterTrial } from "../lib/trialCopy";
 
 export function RegisterPage() {
-  const { register } = useAuth();
+  const { register, billingConfig, billingEnabled } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -17,6 +20,12 @@ export function RegisterPage() {
     setError(null);
     try {
       await register(email, password);
+      // With billing on, the trial starts on Stripe's page; otherwise the
+      // signed-in user is sent to the app by the public-only route.
+      if (billingEnabled) {
+        const { url } = await api.startCheckout();
+        redirectTo(url);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed");
     } finally {
@@ -70,6 +79,12 @@ export function RegisterPage() {
         <button type="submit" disabled={loading} className="btn btn-primary w-full">
           {loading ? "Creating account…" : "Start free trial"}
         </button>
+        {billingEnabled && (
+          <p className="text-center text-sm text-ink-3">
+            Next, you'll add a card. You won't be charged until your 14-day trial ends,{" "}
+            {priceAfterTrial(billingConfig)}. Cancel anytime.
+          </p>
+        )}
       </form>
 
       <p className="mt-8 text-sm text-ink-2">

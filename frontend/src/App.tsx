@@ -14,10 +14,13 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { EmailLinkPage } from "./pages/EmailLinkPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
 import { TermsPage } from "./pages/TermsPage";
+import { StartTrialPage } from "./pages/StartTrialPage";
+import { WelcomePage } from "./pages/WelcomePage";
+import { isLive } from "./lib/pricing";
 import { OnboardingProvider } from "./onboarding/OnboardingContext";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, loading, billingEnabled } = useAuth();
   const { pathname } = useLocation();
 
   if (loading) {
@@ -33,7 +36,30 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     return pathname === "/" ? <LandingPage /> : <Navigate to="/login" replace />;
   }
 
+  // Every account starts with a card-required trial; until then, only the gate.
+  if (billingEnabled && user.subscription_status === null) {
+    return <StartTrialPage />;
+  }
+
   return <>{children}</>;
+}
+
+/** Signed in, trial or not: the pages around Stripe Checkout. */
+function SignedInRoute({ children }: { children: React.ReactNode }) {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return (
+      <div role="status" aria-label="Loading" className="flex min-h-dvh items-center justify-center">
+        <span className="size-2 animate-ping rounded-full bg-accent" />
+      </div>
+    );
+  }
+  return user ? <>{children}</> : <Navigate to="/login" replace />;
+}
+
+function StartTrialRoute() {
+  const { user } = useAuth();
+  return user && isLive(user) ? <Navigate to="/" replace /> : <StartTrialPage />;
 }
 
 function PublicOnlyRoute({ children }: { children: React.ReactNode }) {
@@ -76,6 +102,22 @@ export default function App() {
       {/* Legal pages: readable signed in or out. */}
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/terms" element={<TermsPage />} />
+      <Route
+        path="/start-trial"
+        element={
+          <SignedInRoute>
+            <StartTrialRoute />
+          </SignedInRoute>
+        }
+      />
+      <Route
+        path="/welcome"
+        element={
+          <SignedInRoute>
+            <WelcomePage />
+          </SignedInRoute>
+        }
+      />
       {/* Opened from links in emails; work whether or not you are signed in. */}
       <Route path="/notifications/confirm" element={<EmailLinkPage action="confirm" />} />
       <Route

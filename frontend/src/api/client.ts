@@ -1,4 +1,5 @@
 import type {
+  BillingConfig,
   Connection,
   ConnectionCreate,
   ConnectionUpdate,
@@ -111,6 +112,12 @@ export const api = {
   logout: () => request<void>("/auth/logout", { method: "POST" }),
 
   me: () => request<User>("/auth/me"),
+
+  billingConfig: () => request<BillingConfig>("/billing/config", {}, false),
+
+  startCheckout: () => request<{ url: string }>("/billing/checkout", { method: "POST" }),
+
+  openPortal: () => request<{ url: string }>("/billing/portal", { method: "POST" }),
 
   completeOnboarding: (outcome: OnboardingOutcome, step: number) =>
     request<User>("/auth/me/onboarding", {

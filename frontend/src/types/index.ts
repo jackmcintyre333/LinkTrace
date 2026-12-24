@@ -35,6 +35,14 @@ export interface User {
   is_founding_member: boolean;
 }
 
+/** GET /billing/config: public, so the front page can show the founding count. */
+export interface BillingConfig {
+  enabled: boolean;
+  founding_limit: number;
+  founding_remaining: number;
+  trial_days: number;
+}
+
 export type OnboardingOutcome = "completed" | "skipped";
 
 export interface Connection {
