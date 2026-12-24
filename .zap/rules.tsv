@@ -4,3 +4,21 @@
 # so it can't come back. Rule ids: https://www.zaproxy.org/docs/alerts/
 # Example (columns are separated by tabs):
 # 10021	FAIL	(X-Content-Type-Options Header Missing)
+
+# Fixed: security headers in frontend/nginx.conf and app/main.py, fonts self-hosted.
+10020	FAIL	(Missing Anti-clickjacking Header)
+10021	FAIL	(X-Content-Type-Options Header Missing)
+10036	FAIL	(Server Leaks Version Information via "Server" HTTP Response Header Field)
+10038	FAIL	(Content Security Policy (CSP) Header Not Set)
+10063	FAIL	(Permissions Policy Header Not Set)
+90003	FAIL	(Sub Resource Integrity Attribute Missing)
+# 90004 (Site Isolation) stays WARN: CORP and COOP are set, but COEP require-corp
+# would block the Google Sign-In button iframe, so that part still reports.
+
+# Informational, nothing to fix: cacheability notes (index.html is no-cache,
+# hashed assets immutable, api no-store), "this is an SPA", "this is a login
+# form", and the 4xx the API scan gets for the made-up ids it sends.
+10049	IGNORE	(Storable / Non-Storable Content)
+10109	IGNORE	(Modern Web Application)
+10111	IGNORE	(Authentication Request Identified)
+100000	IGNORE	(A Client Error response code was returned by the server)

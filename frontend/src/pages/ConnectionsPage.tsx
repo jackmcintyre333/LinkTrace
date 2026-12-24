@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { Icon } from "../components/Icon";
+import { Modal } from "../components/Modal";
 import { STATUS_LABELS, StatusBadge, StatusDot } from "../components/StatusBadge";
 import { Alert, Avatar, EmptyState, Loading, PageHeader, rise } from "../components/ui";
 import {
@@ -23,6 +24,8 @@ export function ConnectionsPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<ConnectionStatus | "all">("all");
+  const [pendingDelete, setPendingDelete] = useState<Connection | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   // In the URL so the dashboard can link straight to it.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -73,6 +76,21 @@ export function ConnectionsPage() {
       return haystack.includes(q);
     });
   }, [connections, search, statusFilter, needsInfo]);
+
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await api.deleteConnection(pendingDelete.id);
+      setConnections((prev) => prev.filter((c) => c.id !== pendingDelete.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Delete failed");
+    } finally {
+      setDeleting(false);
+      setPendingDelete(null);
+    }
+  };
 
   if (loading) return <Loading label="Loading people" rows={6} />;
 
@@ -209,7 +227,7 @@ export function ConnectionsPage() {
         <div className="card overflow-hidden">
           <div
             aria-hidden="true"
-            className="hidden grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_8.5rem_8.5rem] gap-4 border-b border-line bg-sunken/50 px-5 py-2.5 text-xs font-medium text-ink-3 md:grid"
+            className="hidden grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_8.5rem_8.5rem] gap-4 border-b border-line bg-sunken/50 py-2.5 pr-17 pl-5 text-xs font-medium text-ink-3 md:grid"
           >
             <span>Name</span>
             <span>Status</span>
@@ -218,12 +236,48 @@ export function ConnectionsPage() {
           </div>
           <ul className="divide-y divide-line">
             {filtered.map((c, i) => (
-              <li key={c.id} className="animate-rise" style={rise(i)}>
+              <li key={c.id} className="flex animate-rise items-center" style={rise(i)}>
                 <ConnectionRow connection={c} />
+                <button
+                  type="button"
+                  onClick={() => setPendingDelete(c)}
+                  aria-label={`Delete ${connectionName(c.first_name, c.last_name)}`}
+                  title="Delete"
+                  className="mr-3 inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-sunken hover:text-due"
+                >
+                  <Icon name="trash" className="size-4" />
+                </button>
               </li>
             ))}
           </ul>
         </div>
+      )}
+
+      {pendingDelete && (
+        <Modal title="Delete this person?" onClose={() => !deleting && setPendingDelete(null)}>
+          <p className="text-ink-2">
+            {connectionName(pendingDelete.first_name, pendingDelete.last_name)} and all of their
+            interactions will be removed. This cannot be undone.
+          </p>
+          <div className="mt-6 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setPendingDelete(null)}
+              disabled={deleting}
+              className="btn btn-secondary"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void confirmDelete()}
+              disabled={deleting}
+              className="btn btn-danger"
+            >
+              {deleting ? "Deleting…" : "Delete"}
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );
@@ -236,7 +290,7 @@ function ConnectionRow({ connection: c }: { connection: Connection }) {
   return (
     <Link
       to={`/connections/${c.id}`}
-      className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 px-5 py-4 transition-colors hover:bg-sunken/60 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_8.5rem_8.5rem] md:gap-4"
+      className="grid min-w-0 flex-1 grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 px-5 py-4 transition-colors hover:bg-sunken/60 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_8.5rem_8.5rem] md:gap-4"
     >
       <div className="contents md:flex md:min-w-0 md:items-center md:gap-4">
         <Avatar first={c.first_name} last={c.last_name} seed={c.id} />

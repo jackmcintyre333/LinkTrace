@@ -264,3 +264,11 @@ def test_token_without_version_still_works(client):
     sub = jwt.decode(me, options={"verify_signature": False})["sub"]
     legacy = jwt.encode({"sub": sub, "exp": 4_102_444_800}, settings.secret_key, algorithm=ALGORITHM)
     assert client.get("/auth/me", headers={"Authorization": f"Bearer {legacy}"}).status_code == 200
+
+
+def test_security_headers_on_every_response(client):
+    for path in ("/health", "/openapi.json", "/auth/me", "/connections/not-a-real-id"):
+        response = client.get(path)
+        assert response.headers["X-Content-Type-Options"] == "nosniff", path
+        assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin", path
+        assert response.headers["Cache-Control"] == "no-store", path
