@@ -1,7 +1,7 @@
-from fastapi import APIRouter, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 
 from app import analytics
-from app.api.deps import CurrentUserId, DbSession
+from app.api.deps import CurrentUserId, DbSession, require_write_access
 from app.schemas.spreadsheet_import import (
     ImportCommitRequest,
     ImportCommitResponse,
@@ -10,7 +10,7 @@ from app.schemas.spreadsheet_import import (
 )
 from app.services import spreadsheet_import as import_service
 
-router = APIRouter(prefix="/connections/import", tags=["connections"])
+router = APIRouter(prefix="/connections/import", tags=["connections"], dependencies=[Depends(require_write_access)])
 
 
 @router.post("/preview", response_model=ImportPreviewResponse)

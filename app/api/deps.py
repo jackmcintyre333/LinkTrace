@@ -2,7 +2,7 @@ from collections.abc import Generator
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -11,6 +11,7 @@ from app.auth.jwt import decode_access_token
 from app.db.redis_client import OptionalRedis
 from app.db.session import get_db as _yield_db_session
 from app.models.user import User
+from app.services import billing
 
 security = HTTPBearer()
 _session_factory: sessionmaker | None = None
@@ -67,3 +68,13 @@ def get_current_user_id(user: CurrentUser) -> UUID:
 
 
 CurrentUserId = Annotated[UUID, Depends(get_current_user_id)]
+
+
+READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def require_write_access(request: Request, user: CurrentUser) -> None:
+    """Block changes to data unless the subscription is live. Reading and export stay open."""
+    if not billing.billing_enabled() or request.method in READ_METHODS or billing.is_live(user):
+        return
+    raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="subscription_required")

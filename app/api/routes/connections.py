@@ -1,10 +1,10 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.exc import IntegrityError
 
 from app import analytics
-from app.api.deps import CurrentUserId, DbSession, RedisDep
+from app.api.deps import CurrentUserId, DbSession, RedisDep, require_write_access
 from app.api.rate_limit import limit_enrich
 from app.models.enums import ConnectionStatus
 from app.schemas.connection import (
@@ -16,10 +16,22 @@ from app.schemas.connection import (
 )
 from app.schemas.interaction import InteractionCreate, InteractionResponse, InteractionUpdate
 from app.services import connection as connection_service
+from app.services.connection_export import export_csv
 from app.services import interaction as interaction_service
 from app.services.linkedin_enrichment import enrich_from_linkedin
 
-router = APIRouter(prefix="/connections", tags=["connections"])
+# Writes need a live subscription when billing is on; reads never do.
+router = APIRouter(prefix="/connections", tags=["connections"], dependencies=[Depends(require_write_access)])
+
+
+@router.get("/export.csv")
+def export_connections(db: DbSession, user_id: CurrentUserId) -> Response:
+    """Download everything you added. Works even after a subscription ends."""
+    return Response(
+        content=export_csv(db, user_id),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="linktrace-people.csv"'},
+    )
 
 
 @router.post("/enrich", response_model=LinkedInEnrichResponse, dependencies=[Depends(limit_enrich)])

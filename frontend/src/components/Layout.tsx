@@ -1,5 +1,6 @@
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { BillingBanner } from "./BillingBanner";
 import { Icon, type IconName } from "./Icon";
 
 const NAV: { to: string; label: string; icon: IconName; tour: string; matches: (path: string) => boolean }[] = [
@@ -30,7 +31,7 @@ export function Wordmark({ className = "" }: { className?: string }) {
 }
 
 export function Layout() {
-  const { user, logout } = useAuth();
+  const { user, logout, billingEnabled } = useAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const displayName = [user?.first_name, user?.last_name].filter(Boolean).join(" ");
@@ -101,6 +102,7 @@ export function Layout() {
       </header>
 
       <main className="mx-auto w-full max-w-5xl px-4 pt-8 pb-28 sm:px-8 lg:px-12 lg:pt-12 lg:pb-16">
+        {billingEnabled && user && <BillingBanner user={user} />}
         {/* Keyed by path so each page gets the entrance motion. */}
         <div key={pathname} className="animate-rise">
           <Outlet />

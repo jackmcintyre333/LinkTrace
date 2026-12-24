@@ -27,6 +27,20 @@ export interface User {
   last_name: string | null;
   /** When the first-run tour was finished or skipped; null = show it. */
   onboarding_completed_at: string | null;
+  /** Stripe's subscription status; null = no subscription started yet. */
+  subscription_status: string | null;
+  trial_ends_at: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  is_founding_member: boolean;
+}
+
+/** GET /billing/config: public, so the front page can show the founding count. */
+export interface BillingConfig {
+  enabled: boolean;
+  founding_limit: number;
+  founding_remaining: number;
+  trial_days: number;
 }
 
 export type OnboardingOutcome = "completed" | "skipped";

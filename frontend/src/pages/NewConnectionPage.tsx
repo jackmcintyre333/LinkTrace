@@ -19,7 +19,7 @@ export function NewConnectionPage() {
 
       <div className="card p-5 sm:p-7">
         <ConnectionForm
-          submitLabel="Add to ledger"
+          submitLabel="Add person"
           onCancel={() => navigate(-1)}
           onFormChange={tour?.reportForm}
           onEnrich={async (url) => {

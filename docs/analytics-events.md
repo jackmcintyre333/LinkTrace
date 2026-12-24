@@ -26,6 +26,10 @@ Analytics instead.
 | `onboarding_completed` | `POST /auth/me/onboarding` with `outcome: "completed"` | `user_id`, `step`, `replay` |
 | `onboarding_skipped` | `POST /auth/me/onboarding` with `outcome: "skipped"` | `user_id`, `step`, `replay` |
 | `reminder_sent` | reminder worker, after Resend accepts the email | `user_id` |
+| `checkout_started` | `POST /billing/checkout` | `user_id`, `founding`, `trial` |
+| `trial_started` | Stripe webhook: subscription first seen as `trialing` | `user_id`, `founding` |
+| `subscription_activated` | Stripe webhook: status became `active` (first payment after the trial, or a resubscribe) | `user_id`, `founding` |
+| `subscription_canceled` | Stripe webhook: status became `canceled` | `user_id` |
 
 Every event also has `type: "business_event"`, `event` and `ts` (UTC, to the
 second).

@@ -80,7 +80,7 @@ export function DashboardPage() {
       {connections.length === 0 ? (
         <EmptyState
           icon="people"
-          title="Your ledger is empty"
+          title="No one here yet"
           action={
             <>
               <Link to="/connections/new" className="btn btn-primary">
@@ -180,7 +180,7 @@ export function DashboardPage() {
 }
 
 function Summary({ due, total, needsInfo }: { due: number; total: number; needsInfo: number }) {
-  if (total === 0) return <>Let's start your ledger.</>;
+  if (total === 0) return <>Let's add your first person.</>;
   const parts: string[] = [];
   parts.push(
     due === 0

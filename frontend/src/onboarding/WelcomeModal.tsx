@@ -38,14 +38,14 @@ export function WelcomeModal({ onStart, onSkip }: WelcomeModalProps) {
       </svg>
       <p className="eyebrow mt-6">Welcome to LinkTrace</p>
       <h2 id={titleId} className="mt-2 font-display text-[2rem] leading-[1.15] font-medium text-balance sm:text-4xl">
-        A ledger for the people you know.
+        A home for the people you know.
       </h2>
       <div id={descId} className="mt-4 space-y-2 text-[15px] text-pretty text-ink-2">
         <p>
           Note who you've met and how you know them. LinkTrace keeps track of when you last spoke and
           tells you when it's time to reach out again.
         </p>
-        <p>The tour takes about two minutes and ends with your first person in the ledger.</p>
+        <p>The tour takes about two minutes and ends with your first person added.</p>
       </div>
       <div className="mt-8 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" onClick={onSkip} className="btn btn-ghost">

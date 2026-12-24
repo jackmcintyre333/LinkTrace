@@ -2,6 +2,9 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Icon, type IconName } from "../components/Icon";
 import { Wordmark } from "../components/Layout";
+import { SiteFooter } from "../components/SiteFooter";
+import { useAuth } from "../context/AuthContext";
+import { FOUNDING_LIMIT, FOUNDING_PRICE, STANDARD_PRICE, TRIAL_DAYS } from "../lib/pricing";
 
 /** Public front page for signed-out visitors. Every preview is drawn in HTML, not a screenshot. */
 export function LandingPage() {
@@ -16,11 +19,14 @@ export function LandingPage() {
             <a href="#how" className="btn btn-ghost hidden sm:inline-flex">
               How it works
             </a>
+            <a href="#pricing" className="btn btn-ghost hidden sm:inline-flex">
+              Pricing
+            </a>
             <Link to="/login" className="btn btn-ghost">
               Sign in
             </Link>
             <Link to="/register" className="btn btn-primary">
-              Get started
+              Start free trial
             </Link>
           </nav>
         </div>
@@ -31,15 +37,11 @@ export function LandingPage() {
         <HowItWorks />
         <Features />
         <Principles />
+        <Pricing />
         <FinalCta />
       </main>
 
-      <footer className="border-t border-line">
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-8 text-sm text-ink-3 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-          <Wordmark className="text-ink" />
-          <p>A personal CRM for people who'd rather not lose touch.</p>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }
@@ -50,7 +52,7 @@ function Hero() {
   return (
     <section className="mx-auto grid max-w-6xl items-center gap-14 px-5 pt-12 pb-20 sm:px-8 sm:pb-32 lg:grid-cols-[1.05fr_1fr] lg:gap-10 lg:pt-20 lg:pb-36">
       <div className="animate-rise">
-        <p className="eyebrow">A personal CRM for your network</p>
+        <p className="eyebrow">For important people you truly care about</p>
         <h1 className="mt-4 font-display text-[2.75rem] leading-[1.04] font-medium text-balance sm:text-6xl lg:text-[4.25rem]">
           Remember the people who matter, and <em className="text-accent">when</em> to say hello.
         </h1>
@@ -61,11 +63,8 @@ function Hero() {
         </p>
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <Link to="/register" className="btn btn-primary min-h-12 px-6 text-[15px]">
-            Start your ledger
+            Start free trial
             <Icon name="forward" />
-          </Link>
-          <Link to="/login" className="btn btn-ghost min-h-12 px-5 text-[15px]">
-            I have an account
           </Link>
         </div>
         <p className="mt-5 text-sm text-ink-3">Already keep a spreadsheet? Import it in a minute.</p>
@@ -158,7 +157,7 @@ function HowItWorks() {
     <section id="how" className="scroll-mt-20 border-y border-line bg-surface">
       <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8 lg:py-24">
         <h2 className="max-w-xl font-display text-3xl leading-tight font-medium text-balance sm:text-4xl">
-          A ledger for relationships, not a sales pipeline.
+          Made for keeping your connections close.
         </h2>
         <ol className="mt-12 grid gap-10 md:grid-cols-3 md:gap-8">
           {STEPS.map((s, i) => (
@@ -286,7 +285,7 @@ function GapsPreview() {
         </div>
       </div>
       <p className="mt-5 text-sm font-medium">Company</p>
-      <div className="mt-1.5 rounded-xl border border-mark bg-mark-soft px-3 py-2.5 text-sm text-ink-3">Ramp</div>
+      <div className="mt-1.5 rounded-xl border border-mark bg-mark-soft px-3 py-2.5 text-sm text-ink-3">Corvane</div>
       <p className="mt-4 text-sm font-medium">When you connected</p>
       <div className="mt-1.5 flex gap-2">
         <div className="flex-1 rounded-xl border border-mark bg-mark-soft px-3 py-2.5 text-sm text-ink-3">mm / dd / yyyy</div>
@@ -312,7 +311,7 @@ function TimelinePreview() {
         <span className="avatar avatar-5 size-10 text-[15px]">GO</span>
         <div>
           <p className="font-display text-lg font-medium leading-tight">Grace Okafor</p>
-          <p className="text-xs text-ink-3">VP Engineering at Figma</p>
+          <p className="text-xs text-ink-3">VP Engineering at Lumenfield</p>
         </div>
       </div>
       <ol className="relative space-y-5 before:absolute before:top-2 before:bottom-2 before:left-[5px] before:w-px before:bg-line-strong">
@@ -361,7 +360,7 @@ function EmailPreview() {
         <p className="mt-3 text-ink-2">
           It's time to follow up with <span className="font-medium text-ink">Maya Okafor</span>.
         </p>
-        <p className="mt-3 text-ink-2">Product Designer at Linear</p>
+        <p className="mt-3 text-ink-2">Product Designer at Quillmark</p>
         <p className="mt-1 text-ink-2">
           <span className="font-medium text-ink">Notes:</span> Coffee at the design meetup
         </p>
@@ -411,6 +410,95 @@ function Principles() {
   );
 }
 
+/* ------------------------------------------------------------------ */
+
+const INCLUDED = [
+  "Unlimited people",
+  "Spreadsheet import",
+  "Follow-up reminders by email",
+  "Download everything as a CSV, anytime",
+];
+
+const TRUST = ["Security-scanned on every release", "Your data is never sold", "Export everything, anytime"];
+
+function Pricing() {
+  const { billingConfig } = useAuth();
+  // The counter is shown only when the server told us the real number.
+  const remaining = billingConfig?.enabled ? billingConfig.founding_remaining : null;
+  const founding = remaining === null || remaining > 0;
+
+  return (
+    <section id="pricing" className="scroll-mt-20 border-t border-line bg-surface">
+      <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 py-20 sm:px-8 lg:grid-cols-[1fr_1.1fr] lg:gap-20 lg:py-24">
+        <div>
+          <p className="eyebrow text-accent">Pricing</p>
+          <h2 className="mt-3 font-display text-3xl leading-tight font-medium text-balance sm:text-4xl">
+            One plan. Everything included.
+          </h2>
+          <figure className="mt-8 border-l-2 border-accent pl-5">
+            <blockquote className="text-pretty text-ink-2">
+              “I build and run LinkTrace myself, and I'm keeping it small and focused: remember who you met, and
+              get a nudge when it's time to say hello. If something's missing or broken, email me. I read every
+              message.”
+            </blockquote>
+            <figcaption className="mt-3 text-sm font-medium">Jack McIntyre, founder</figcaption>
+          </figure>
+        </div>
+
+        <div className="card p-6 shadow-[0_30px_60px_-30px_rgb(60_45_20/0.35)] sm:p-8">
+          <p className="eyebrow">{founding ? "Founding member price" : "LinkTrace"}</p>
+          <p className="mt-3 flex items-baseline gap-3">
+            {founding ? (
+              <>
+                <span className="font-display text-5xl font-medium">${FOUNDING_PRICE}</span>
+                <span className="text-xl text-ink-3 line-through">${STANDARD_PRICE}</span>
+              </>
+            ) : (
+              <span className="font-display text-5xl font-medium">${STANDARD_PRICE}</span>
+            )}
+            <span className="text-ink-2">/ month</span>
+          </p>
+          {founding && (
+            <p className="mt-2 text-sm text-ink-2">
+              For the first {FOUNDING_LIMIT.toLocaleString()} members, locked in for as long as you stay.
+            </p>
+          )}
+          {remaining !== null && remaining > 0 && (
+            <p className="mt-4 inline-flex rounded-full bg-mark-soft px-3 py-1 text-sm text-mark-ink">
+              <span>
+                <span className="font-semibold">{remaining.toLocaleString()}</span> of{" "}
+                {FOUNDING_LIMIT.toLocaleString()} founding spots left
+              </span>
+            </p>
+          )}
+          <ul className="mt-6 space-y-2.5">
+            {INCLUDED.map((item) => (
+              <li key={item} className="flex items-center gap-2.5 text-sm">
+                <Icon name="check" className="size-4 text-accent" />
+                {item}
+              </li>
+            ))}
+          </ul>
+          <Link to="/register" className="btn btn-primary mt-8 min-h-12 w-full text-[15px]">
+            Start free trial
+          </Link>
+          <p className="mt-3 text-center text-xs text-ink-3">
+            {TRIAL_DAYS} days free · card required · cancel in two clicks
+          </p>
+        </div>
+      </div>
+      <ul className="mx-auto flex max-w-6xl flex-wrap justify-center gap-x-8 gap-y-2 px-5 pb-14 text-sm text-ink-3 sm:px-8">
+        {TRUST.map((item) => (
+          <li key={item} className="flex items-center gap-2">
+            <Icon name="check" className="size-3.5 text-accent" />
+            {item}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function FinalCta() {
   return (
     <section className="px-5 pb-20 sm:px-8">
@@ -425,7 +513,7 @@ function FinalCta() {
           to="/register"
           className="btn mt-8 min-h-12 bg-on-accent px-6 text-[15px] text-accent hover:bg-on-accent/90"
         >
-          Create your account
+          Start free trial
           <Icon name="forward" />
         </Link>
       </div>

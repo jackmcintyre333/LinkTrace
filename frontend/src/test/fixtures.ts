@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, vi } from "vitest";
-import type { Connection } from "../types";
+import type { Connection, User } from "../types";
 
 /** "Now" in every follow-up test: 15 Jan 2027, 14:00 local time. */
 export const NOW = new Date(2027, 0, 15, 14, 0);
@@ -41,6 +41,23 @@ export function makeConnection(overrides: Partial<Connection> = {}): Connection 
     missing_fields: [],
     created_at: "2026-06-01T12:00:00Z",
     updated_at: "2026-06-01T12:00:00Z",
+    ...overrides,
+  };
+}
+
+/** A signed-in user on a live trial; override fields per test. */
+export function makeUser(overrides: Partial<User> = {}): User {
+  return {
+    id: "u1",
+    email: "ada@example.com",
+    first_name: "Ada",
+    last_name: null,
+    onboarding_completed_at: "2026-12-01T10:00:00Z",
+    subscription_status: "trialing",
+    trial_ends_at: null,
+    current_period_end: null,
+    cancel_at_period_end: false,
+    is_founding_member: false,
     ...overrides,
   };
 }

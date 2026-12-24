@@ -1,0 +1,76 @@
+import stripe
+from fastapi import APIRouter, Header, HTTPException, Request, status
+from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
+
+from app import analytics
+from app.api.deps import CurrentUser, DbSession
+from app.config import settings
+from app.services import billing, stripe_gateway
+
+router = APIRouter(prefix="/billing", tags=["billing"])
+
+
+class BillingConfig(BaseModel):
+    enabled: bool
+    founding_limit: int
+    founding_remaining: int
+    trial_days: int
+
+
+class RedirectUrl(BaseModel):
+    url: str
+
+
+@router.get("/config", response_model=BillingConfig)
+def config(db: DbSession) -> BillingConfig:
+    """Public: whether billing is on, and the real number of founding spots left."""
+    return BillingConfig(
+        enabled=billing.billing_enabled(),
+        founding_limit=billing.FOUNDING_LIMIT,
+        founding_remaining=billing.founding_remaining(db),
+        trial_days=billing.TRIAL_DAYS,
+    )
+
+
+@router.post("/checkout", response_model=RedirectUrl)
+def checkout(current_user: CurrentUser, db: DbSession) -> RedirectUrl:
+    """Start Stripe Checkout: a 14-day trial with a card, or no trial if this account used one."""
+    if not billing.billing_enabled():
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="billing_disabled")
+    if billing.is_live(current_user):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="already_subscribed")
+    if current_user.stripe_customer_id is None:
+        current_user.stripe_customer_id = stripe_gateway.create_customer(current_user.email, current_user.id)
+        db.commit()
+    price_id = billing.choose_price(db)
+    trial_days = None if current_user.trial_ends_at is not None else billing.TRIAL_DAYS
+    url = stripe_gateway.create_checkout_session(current_user.stripe_customer_id, price_id, trial_days, current_user.id)
+    analytics.emit(
+        "checkout_started",
+        user_id=current_user.id,
+        founding=price_id == settings.stripe_price_founding,
+        trial=trial_days is not None,
+    )
+    return RedirectUrl(url=url)
+
+
+@router.post("/portal", response_model=RedirectUrl)
+def portal(current_user: CurrentUser) -> RedirectUrl:
+    """Stripe's billing portal: cancel, change card, see invoices."""
+    if current_user.stripe_customer_id is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="no_billing_account")
+    return RedirectUrl(url=stripe_gateway.create_portal_session(current_user.stripe_customer_id))
+
+
+@router.post("/webhook")
+async def webhook(request: Request, db: DbSession, stripe_signature: str = Header(default="")) -> dict:
+    """Stripe calls this when a subscription changes. Authenticated by its signature, not a token."""
+    payload = await request.body()
+    try:
+        event = stripe_gateway.construct_event(payload, stripe_signature)
+    except (ValueError, stripe.SignatureVerificationError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid_signature") from exc
+    # Blocking DB and Stripe calls: keep them off the event loop (one uvicorn worker).
+    await run_in_threadpool(billing.handle_event, db, event)
+    return {}

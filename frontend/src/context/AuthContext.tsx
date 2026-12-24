@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { api, setToken, ApiError } from "../api/client";
-import type { User } from "../types";
+import type { BillingConfig, User } from "../types";
 
 interface AuthContextValue {
   user: User | null;
@@ -23,6 +23,11 @@ interface AuthContextValue {
   logout: () => void;
   /** Replace the signed-in user, e.g. with what an API call returned. */
   updateUser: (user: User) => void;
+  /** Fetch the signed-in user again, e.g. after Stripe Checkout. */
+  refreshUser: () => Promise<User | null>;
+  /** Null until loaded, or if the server could not be asked. */
+  billingConfig: BillingConfig | null;
+  billingEnabled: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -30,6 +35,16 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [billingConfig, setBillingConfig] = useState<BillingConfig | null>(null);
+
+  const loadBilling = useCallback(async () => {
+    try {
+      setBillingConfig(await api.billingConfig());
+    } catch {
+      // Billing off or unreachable: nobody is sent to checkout.
+      setBillingConfig(null);
+    }
+  }, []);
 
   const loadUser = useCallback(async () => {
     try {
@@ -40,14 +55,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setToken(null);
       }
       setUser(null);
-    } finally {
-      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadUser();
-  }, [loadUser]);
+    // Both must be known before routing decides whether to show the trial gate.
+    void Promise.all([loadBilling(), loadUser()]).finally(() => setLoading(false));
+  }, [loadBilling, loadUser]);
+
+  const refreshUser = useCallback(async () => {
+    try {
+      const me = await api.me();
+      setUser(me);
+      return me;
+    } catch {
+      return null;
+    }
+  }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     const { access_token } = await api.login(email, password);
@@ -83,8 +107,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, login, register, logout, updateUser: setUser }),
-    [user, loading, login, register, logout],
+    () => ({
+      user,
+      loading,
+      login,
+      register,
+      logout,
+      updateUser: setUser,
+      refreshUser,
+      billingConfig,
+      billingEnabled: billingConfig?.enabled ?? false,
+    }),
+    [user, loading, login, register, logout, refreshUser, billingConfig],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { CONTACT_EMAIL } from "../lib/pricing";
 import { Wordmark } from "./Layout";
 
-// A few made-up ledger lines that show what the app does without a screenshot.
+// A few made-up sample people that show what the app does without a screenshot.
 const SAMPLE = [
   { initials: "MO", tone: 1, name: "Maya Okafor", note: "Coffee at the design meetup", when: "Due today", due: true },
   { initials: "TR", tone: 2, name: "Tomás Rivera", note: "Intro to his team lead", when: "in 3 weeks", due: false },
@@ -20,6 +21,17 @@ export function AuthShell({ children }: { children: ReactNode }) {
         <div className="flex flex-1 items-center py-12">
           <div className="mx-auto w-full max-w-sm animate-rise">{children}</div>
         </div>
+        <nav aria-label="Legal" className="flex gap-5 text-xs text-ink-3">
+          <Link to="/privacy" className="hover:text-ink">
+            Privacy
+          </Link>
+          <Link to="/terms" className="hover:text-ink">
+            Terms
+          </Link>
+          <a href={`mailto:${CONTACT_EMAIL}`} className="hover:text-ink">
+            Contact
+          </a>
+        </nav>
       </div>
 
       <aside
