@@ -1,4 +1,5 @@
-from fastapi import APIRouter, HTTPException, status
+import stripe
+from fastapi import APIRouter, Header, HTTPException, Request, status
 from pydantic import BaseModel
 
 from app import analytics
@@ -59,3 +60,15 @@ def portal(current_user: CurrentUser) -> RedirectUrl:
     if current_user.stripe_customer_id is None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="no_billing_account")
     return RedirectUrl(url=stripe_gateway.create_portal_session(current_user.stripe_customer_id))
+
+
+@router.post("/webhook")
+async def webhook(request: Request, db: DbSession, stripe_signature: str = Header(default="")) -> dict:
+    """Stripe calls this when a subscription changes. Authenticated by its signature, not a token."""
+    payload = await request.body()
+    try:
+        event = stripe_gateway.construct_event(payload, stripe_signature)
+    except (ValueError, stripe.SignatureVerificationError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid_signature") from exc
+    billing.handle_event(db, event)
+    return {}

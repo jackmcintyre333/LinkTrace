@@ -1,6 +1,9 @@
 """Subscriptions: Stripe checkout, webhook sync, the founding-member price and the write gate."""
 
+import hashlib
+import hmac
 import json
+import time
 import uuid
 from datetime import UTC, datetime
 
@@ -178,3 +181,138 @@ def test_checkout_started_event_emitted(client, auth_headers, billing_on, gatewa
     capsys.readouterr()
     client.post("/billing/checkout", headers=auth_headers)
     assert "checkout_started" in _event_names(capsys)
+
+
+# --- Webhook -------------------------------------------------------------------
+
+TRIAL_END = 1_800_000_000  # 2027-01-15T08:00:00Z
+PERIOD_END = 1_802_592_000
+
+
+def _signed(payload: dict, secret: str = WEBHOOK_SECRET) -> tuple[bytes, dict]:
+    """Sign a payload the way Stripe does, so the real SDK verification runs."""
+    body = json.dumps(payload).encode()
+    ts = int(time.time())
+    digest = hmac.new(secret.encode(), f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
+    return body, {"Stripe-Signature": f"t={ts},v1={digest}", "Content-Type": "application/json"}
+
+
+def _subscription(status="trialing", price=FOUNDING, customer="cus_1", trial_end=TRIAL_END, cancel=False) -> dict:
+    return {
+        "id": "sub_1",
+        "object": "subscription",
+        "customer": customer,
+        "status": status,
+        "trial_end": trial_end,
+        "cancel_at_period_end": cancel,
+        "items": {"object": "list", "data": [{"current_period_end": PERIOD_END, "price": {"id": price}}]},
+    }
+
+
+def _event(event_type: str, sub: dict, event_id: str = "evt_1") -> dict:
+    return {"id": event_id, "object": "event", "type": event_type, "data": {"object": sub}}
+
+
+@pytest.fixture
+def stripe_state(monkeypatch):
+    """What Stripe currently says about sub_1; retrieve_subscription returns it."""
+    state = {"sub": _subscription(), "retrieved": 0}
+
+    def retrieve_subscription(subscription_id):
+        state["retrieved"] += 1
+        return state["sub"]
+
+    monkeypatch.setattr(stripe_gateway, "retrieve_subscription", retrieve_subscription)
+    return state
+
+
+def _post_event(client, event: dict, secret: str = WEBHOOK_SECRET):
+    body, headers = _signed(event, secret)
+    return client.post("/billing/webhook", content=body, headers=headers)
+
+
+def _me(client, headers) -> dict:
+    return client.get("/auth/me", headers=headers).json()
+
+
+def test_webhook_rejects_bad_signature(client, billing_on, stripe_state):
+    resp = _post_event(client, _event("customer.subscription.created", _subscription()), secret="whsec_wrong")
+    assert resp.status_code == 400
+    assert stripe_state["retrieved"] == 0
+
+
+def test_subscription_created_starts_trial(client, auth_headers, billing_on, stripe_state):
+    _update_user("user@example.com", stripe_customer_id="cus_1")
+    assert _post_event(client, _event("customer.subscription.created", _subscription())).status_code == 200
+    me = _me(client, auth_headers)
+    assert me["subscription_status"] == "trialing"
+    assert me["trial_ends_at"].startswith("2027-01-15T08:00:00")
+    assert me["current_period_end"] is not None
+    assert me["is_founding_member"] is True
+
+
+def test_standard_price_is_not_founding(client, auth_headers, billing_on, stripe_state):
+    _update_user("user@example.com", stripe_customer_id="cus_1")
+    stripe_state["sub"] = _subscription(price=STANDARD)
+    _post_event(client, _event("customer.subscription.created", stripe_state["sub"]))
+    assert _me(client, auth_headers)["is_founding_member"] is False
+
+
+def test_webhook_refetches_subscription(client, auth_headers, billing_on, stripe_state):
+    """A stale event (says trialing) must not overwrite what Stripe now says (active)."""
+    _update_user("user@example.com", stripe_customer_id="cus_1")
+    stripe_state["sub"] = _subscription(status="active")
+    _post_event(client, _event("customer.subscription.updated", _subscription(status="trialing")))
+    assert _me(client, auth_headers)["subscription_status"] == "active"
+
+
+def test_duplicate_event_processed_once(client, auth_headers, billing_on, stripe_state):
+    _update_user("user@example.com", stripe_customer_id="cus_1")
+    event = _event("customer.subscription.updated", _subscription())
+    assert _post_event(client, event).status_code == 200
+    assert _post_event(client, event).status_code == 200
+    assert stripe_state["retrieved"] == 1
+
+
+def test_subscription_deleted_marks_canceled(client, auth_headers, billing_on, stripe_state):
+    _update_user("user@example.com", stripe_customer_id="cus_1", subscription_status="active")
+    stripe_state["sub"] = _subscription(status="canceled")
+    _post_event(client, _event("customer.subscription.deleted", stripe_state["sub"]))
+    assert _me(client, auth_headers)["subscription_status"] == "canceled"
+
+
+def test_cancel_at_period_end_mirrored(client, auth_headers, billing_on, stripe_state):
+    _update_user("user@example.com", stripe_customer_id="cus_1")
+    stripe_state["sub"] = _subscription(status="active", cancel=True)
+    _post_event(client, _event("customer.subscription.updated", stripe_state["sub"]))
+    assert _me(client, auth_headers)["cancel_at_period_end"] is True
+
+
+def test_unknown_customer_ignored(client, billing_on, stripe_state):
+    stripe_state["sub"] = _subscription(customer="cus_nobody")
+    assert _post_event(client, _event("customer.subscription.created", stripe_state["sub"])).status_code == 200
+
+
+def test_other_event_types_ignored(client, billing_on, stripe_state):
+    resp = _post_event(client, _event("invoice.paid", {"id": "in_1", "object": "invoice"}))
+    assert resp.status_code == 200
+    assert stripe_state["retrieved"] == 0
+
+
+def test_trial_started_event_emitted(client, auth_headers, billing_on, stripe_state, capsys):
+    _update_user("user@example.com", stripe_customer_id="cus_1")
+    capsys.readouterr()
+    _post_event(client, _event("customer.subscription.created", _subscription()))
+    assert "trial_started" in _event_names(capsys)
+
+
+def test_activation_and_cancel_events_emitted(client, auth_headers, billing_on, stripe_state, capsys):
+    _update_user("user@example.com", stripe_customer_id="cus_1", subscription_status="trialing")
+    capsys.readouterr()
+    stripe_state["sub"] = _subscription(status="active")
+    _post_event(client, _event("customer.subscription.updated", stripe_state["sub"], "evt_a"))
+    stripe_state["sub"] = _subscription(status="canceled")
+    _post_event(client, _event("customer.subscription.deleted", stripe_state["sub"], "evt_b"))
+    names = _event_names(capsys)
+    assert "subscription_activated" in names
+    assert "subscription_canceled" in names
