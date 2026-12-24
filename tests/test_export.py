@@ -50,8 +50,8 @@ def test_export_csv_roundtrip(client, auth_headers):
 
 def test_export_only_own_rows(client, auth_headers):
     _add(client, auth_headers, first_name="Ada")
-    client.post("/auth/register", json={"email": "other@example.com", "password": "securepass123"})
-    token = client.post("/auth/login", json={"email": "other@example.com", "password": "securepass123"}).json()
+    client.post("/auth/register", json={"email": "other@example.com", "password": "Securepass123!"})
+    token = client.post("/auth/login", json={"email": "other@example.com", "password": "Securepass123!"}).json()
     other = {"Authorization": f"Bearer {token['access_token']}"}
     _add(client, other, first_name="Mallory")
     header, *rows = _rows(client.get("/connections/export.csv", headers=auth_headers))

@@ -43,9 +43,9 @@ def test_emit_never_raises(capsys):
 def test_signup_and_login_emit_events(client, capsys):
     client.post(
         "/auth/register",
-        json={"email": "a@example.com", "password": "securepass123", "first_name": "A", "last_name": "B"},
+        json={"email": "a@example.com", "password": "Securepass123!", "first_name": "A", "last_name": "B"},
     )
-    client.post("/auth/login", json={"email": "a@example.com", "password": "securepass123"})
+    client.post("/auth/login", json={"email": "a@example.com", "password": "Securepass123!"})
     client.post("/auth/login", json={"email": "a@example.com", "password": "wrong-password"})
     assert _names(capsys) == ["user_signed_up", "user_logged_in"]
 
@@ -53,7 +53,7 @@ def test_signup_and_login_emit_events(client, capsys):
 def test_events_carry_no_email(client, capsys):
     client.post(
         "/auth/register",
-        json={"email": "a@example.com", "password": "securepass123", "first_name": "A", "last_name": "B"},
+        json={"email": "a@example.com", "password": "Securepass123!", "first_name": "A", "last_name": "B"},
     )
     assert "a@example.com" not in capsys.readouterr().out
 

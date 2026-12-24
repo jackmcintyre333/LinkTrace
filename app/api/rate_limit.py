@@ -83,6 +83,12 @@ async def limit_login(payload: UserLogin, request: Request, redis: RedisDep) -> 
     await check(redis, LOGIN_PER_EMAIL, f"{payload.email.strip().lower()}:{ip}")
 
 
+async def limit_google(request: Request, redis: RedisDep) -> None:
+    # Guessing isn't possible (tokens are signed by Google), but each call
+    # can create an account and may fetch Google's keys.
+    await check(redis, LOGIN_PER_IP, client_ip(request))
+
+
 async def limit_register(request: Request, redis: RedisDep) -> None:
     await check(redis, REGISTER_PER_IP, client_ip(request))
 

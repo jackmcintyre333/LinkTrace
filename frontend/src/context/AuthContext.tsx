@@ -14,6 +14,8 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  /** Sign in or up with a Google ID token. `created` is true for a new account. */
+  loginWithGoogle: (credential: string) => Promise<{ created: boolean }>;
   register: (
     email: string,
     password: string,
@@ -80,6 +82,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(me);
   }, []);
 
+  const loginWithGoogle = useCallback(async (credential: string) => {
+    const { access_token, created } = await api.loginWithGoogle(credential);
+    setToken(access_token);
+    setUser(await api.me());
+    return { created };
+  }, []);
+
   const register = useCallback(
     async (
       email: string,
@@ -111,6 +120,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       loading,
       login,
+      loginWithGoogle,
       register,
       logout,
       updateUser: setUser,
@@ -118,7 +128,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       billingConfig,
       billingEnabled: billingConfig?.enabled ?? false,
     }),
-    [user, loading, login, register, logout, refreshUser, billingConfig],
+    [user, loading, login, loginWithGoogle, register, logout, refreshUser, billingConfig],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

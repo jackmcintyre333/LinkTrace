@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { AuthShell } from "../components/AuthShell";
+import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { Alert } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 
@@ -28,6 +29,8 @@ export function LoginPage() {
     <AuthShell>
       <h1 className="font-display text-3xl font-medium">Welcome back</h1>
       <p className="mt-2 text-ink-2">Sign in to see who you're due to catch up with.</p>
+
+      <GoogleSignInButton onError={setError} />
 
       <form onSubmit={handleSubmit} className="mt-8 space-y-5">
         <div>

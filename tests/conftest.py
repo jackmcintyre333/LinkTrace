@@ -44,14 +44,14 @@ def auth_headers(client):
         "/auth/register",
         json={
             "email": "user@example.com",
-            "password": "securepass123",
+            "password": "Securepass123!",
             "first_name": "Test",
             "last_name": "User",
         },
     )
     login = client.post(
         "/auth/login",
-        json={"email": "user@example.com", "password": "securepass123"},
+        json={"email": "user@example.com", "password": "Securepass123!"},
     )
     token = login.json()["access_token"]
     return {"Authorization": f"Bearer {token}"}

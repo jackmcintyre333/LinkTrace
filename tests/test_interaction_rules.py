@@ -60,9 +60,9 @@ def _days_ago(days: int) -> datetime:
 def other_headers(client, auth_headers):
     client.post(
         "/auth/register",
-        json={"email": "other@example.com", "password": "securepass123", "first_name": "O", "last_name": "T"},
+        json={"email": "other@example.com", "password": "Securepass123!", "first_name": "O", "last_name": "T"},
     )
-    login = client.post("/auth/login", json={"email": "other@example.com", "password": "securepass123"})
+    login = client.post("/auth/login", json={"email": "other@example.com", "password": "Securepass123!"})
     return {"Authorization": f"Bearer {login.json()['access_token']}"}
 
 

@@ -5,9 +5,20 @@ from sqlalchemy.exc import IntegrityError
 
 from app import analytics
 from app.api.deps import CurrentUser, DbSession
-from app.api.rate_limit import limit_login, limit_register
+from app.api.rate_limit import limit_google, limit_login, limit_register
+from app.auth.google import verify_google_id_token
 from app.auth.jwt import create_access_token
-from app.schemas.auth import OnboardingUpdate, TokenResponse, UserLogin, UserRegister, UserResponse
+from app.config import settings
+from app.schemas.auth import (
+    AuthConfig,
+    GoogleLogin,
+    GoogleTokenResponse,
+    OnboardingUpdate,
+    TokenResponse,
+    UserLogin,
+    UserRegister,
+    UserResponse,
+)
 from app.services import user as user_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -42,6 +53,36 @@ def login(payload: UserLogin, db: DbSession) -> TokenResponse:
     token = create_access_token(user.id, user.token_version)
     analytics.emit("user_logged_in", user_id=user.id)
     return TokenResponse(access_token=token)
+
+
+@router.get("/config", response_model=AuthConfig)
+def auth_config() -> AuthConfig:
+    """What the sign-in pages need to know, so one frontend build works in every environment."""
+    return AuthConfig(google_client_id=settings.google_client_id)
+
+
+@router.post("/google", response_model=GoogleTokenResponse, dependencies=[Depends(limit_google)])
+def google_login(payload: GoogleLogin, db: DbSession) -> GoogleTokenResponse:
+    """Sign in (or sign up) with the ID token from Google's sign-in button."""
+    if not settings.google_client_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Google sign-in is not enabled")
+    identity = verify_google_id_token(payload.credential)
+    if identity is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Google sign-in failed")
+    try:
+        user, created = user_service.get_or_create_google_user(db, identity)
+    except user_service.GoogleAccountConflict as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This email is linked to a different Google account",
+        ) from exc
+    except IntegrityError as exc:
+        # Two first sign-ins racing; the other one made the account.
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Please try again") from exc
+    analytics.emit("user_signed_up" if created else "user_logged_in", user_id=user.id, method="google")
+    token = create_access_token(user.id, user.token_version)
+    return GoogleTokenResponse(access_token=token, created=created)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

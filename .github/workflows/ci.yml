@@ -753,6 +753,8 @@ jobs:
           kubectl -n linktrace create secret generic preview-secret \
             --from-literal=SECRET_KEY="${SECRET_KEY}"
           kubectl -n linktrace set env deployment/api --from=secret/preview-secret
+          # Public OAuth client ID; demo.linktrace.org is an authorized origin.
+          kubectl -n linktrace set env deployment/api GOOGLE_CLIENT_ID=1044327500374-s7gfevfbnrt2nbqfigbudq4odd69rnbd.apps.googleusercontent.com
           kubectl -n linktrace rollout status deployment/api --timeout=180s
 
       - name: Wait for frontend and API
