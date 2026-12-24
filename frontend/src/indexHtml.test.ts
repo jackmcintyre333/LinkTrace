@@ -19,6 +19,7 @@ describe("index.html link previews", () => {
 
 describe("index.html third-party loads", () => {
   it("does not pull stylesheets or fonts from Google Fonts", () => {
-    expect(html).not.toMatch(/fonts\.(googleapis|gstatic)\.com/);
+    expect(html).not.toContain("fonts.googleapis.com");
+    expect(html).not.toContain("fonts.gstatic.com");
   });
 });
