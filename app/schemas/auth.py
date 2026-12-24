@@ -28,6 +28,11 @@ class UserResponse(BaseModel):
     first_name: str | None
     last_name: str | None
     onboarding_completed_at: datetime | None = None
+    subscription_status: str | None = None
+    trial_ends_at: datetime | None = None
+    current_period_end: datetime | None = None
+    cancel_at_period_end: bool = False
+    is_founding_member: bool = False
 
     model_config = {"from_attributes": True}
 

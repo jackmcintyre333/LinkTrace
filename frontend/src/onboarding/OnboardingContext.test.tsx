@@ -39,6 +39,11 @@ function makeUser(overrides: Partial<User> = {}): User {
     first_name: "Ada",
     last_name: null,
     onboarding_completed_at: null,
+    subscription_status: "trialing",
+    trial_ends_at: null,
+    current_period_end: null,
+    cancel_at_period_end: false,
+    is_founding_member: false,
     ...overrides,
   };
 }

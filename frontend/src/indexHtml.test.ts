@@ -1,9 +1,6 @@
-// @vitest-environment node
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import html from "../index.html?raw";
 
-const html = readFileSync(resolve(__dirname, "../index.html"), "utf8");
 const meta = (attr: string, key: string) =>
   html.match(new RegExp(`<meta ${attr}="${key}" content="([^"]*)"`))?.[1];
 
