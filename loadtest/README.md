@@ -97,7 +97,7 @@ Undo both when you're done.
 One command runs a whole session from your machine:
 
 ```sh
-bash loadtest/suite.sh                      # smoke, load, stress, spike (~45 min)
+bash loadtest/suite.sh                      # smoke, load, spike, stress (~45 min)
 bash loadtest/suite.sh chaos                # steady load while every fault runs (~30 min)
 bash loadtest/suite.sh soak                 # 2 h; see "Burst versus sustained" below
 K6_ENV="-e VUS=50" bash loadtest/suite.sh load
@@ -182,7 +182,7 @@ replica is the only instance it can start, stop or run commands on.
 ### Running it
 
 Actions → *Chaos and load test* → Run workflow. Pick the branch, the
-`profiles` (default `smoke load stress spike`) and tick `chaos` to add the
+`profiles` (default `smoke load spike stress`; stress always runs last, after chaos) and tick `chaos` to add the
 fault run. It also runs on Mondays at 06:00 UTC with the defaults.
 GitHub only shows *Run workflow*, and only fires the schedule, once the
 workflow file is on the default branch; until then, dispatch it through

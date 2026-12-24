@@ -54,6 +54,7 @@ function track(res) {
 // take about two minutes. Tokens last 7 days, so the run never logs in again.
 export function loginAll() {
   const tokens = [];
+  let retries = 0;
   for (let i = 1; i <= ACCOUNTS; i++) {
     const res = http.post(
       `${API}/auth/login`,
@@ -65,7 +66,15 @@ export function loginAll() {
       i--;
       continue;
     }
+    // A timeout or 5xx can be a blip: retry a few times before giving up.
+    if ((res.status === 0 || res.status >= 500) && retries < 3) {
+      retries++;
+      sleep(15);
+      i--;
+      continue;
+    }
     if (res.status !== 200) fail(`login loadtest+${i} -> ${res.status} ${res.body}`);
+    retries = 0;
     tokens.push(res.json('access_token'));
     if (i < ACCOUNTS) sleep(2.4);
   }
