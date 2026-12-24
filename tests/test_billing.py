@@ -316,3 +316,44 @@ def test_activation_and_cancel_events_emitted(client, auth_headers, billing_on, 
     names = _event_names(capsys)
     assert "subscription_activated" in names
     assert "subscription_canceled" in names
+
+
+# --- Write gate ----------------------------------------------------------------
+
+PERSON = {"first_name": "Grace", "last_name": "Hopper", "status": "pending"}
+
+
+def test_write_blocked_without_subscription(client, auth_headers, billing_on):
+    resp = client.post("/connections", json=PERSON, headers=auth_headers)
+    assert resp.status_code == 402
+    assert resp.json()["detail"] == "subscription_required"
+
+
+def test_import_blocked_without_subscription(client, auth_headers, billing_on):
+    files = {"file": ("people.csv", b"Name\nAda Lovelace\n", "text/csv")}
+    assert client.post("/connections/import/preview", files=files, headers=auth_headers).status_code == 402
+
+
+def test_write_allowed_when_trialing(client, auth_headers, billing_on):
+    _update_user("user@example.com", subscription_status="trialing")
+    assert client.post("/connections", json=PERSON, headers=auth_headers).status_code == 201
+
+
+def test_write_allowed_when_past_due(client, auth_headers, billing_on):
+    _update_user("user@example.com", subscription_status="past_due")
+    assert client.post("/connections", json=PERSON, headers=auth_headers).status_code == 201
+
+
+def test_read_allowed_when_canceled(client, auth_headers, billing_on):
+    _update_user("user@example.com", subscription_status="canceled")
+    assert client.get("/connections", headers=auth_headers).status_code == 200
+    assert client.get("/reminders/upcoming", headers=auth_headers).status_code == 200
+
+
+def test_write_allowed_when_billing_off(client, auth_headers):
+    assert client.post("/connections", json=PERSON, headers=auth_headers).status_code == 201
+
+
+def test_settings_not_gated(client, auth_headers, billing_on):
+    resp = client.post("/auth/me/onboarding", json={"outcome": "skipped", "step": 0}, headers=auth_headers)
+    assert resp.status_code == 200
