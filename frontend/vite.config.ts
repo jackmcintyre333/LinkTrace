@@ -24,9 +24,12 @@ export default defineConfig({
       provider: "v8",
       reportOnFailure: true,
       include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/**/*.test.{ts,tsx}", "src/test/**", "src/vite-env.d.ts"],
+      // main.tsx only mounts <App /> into the page; App and everything under it is tested.
+      exclude: ["src/**/*.test.{ts,tsx}", "src/test/**", "src/vite-env.d.ts", "src/main.tsx"],
       // Console table, a copy of it for the CI job summary, and an HTML report.
       reporter: ["text", ["text", { file: "coverage.txt", maxCols: 200 }], "html"],
+      // `npm run coverage` (and so CI) fails if any of these drops below 90%.
+      thresholds: { statements: 90, branches: 90, functions: 90, lines: 90 },
     },
   },
 });

@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { freezeTime, makeConnection, nineAmIn } from "../test/fixtures";
 import type { ConnectionCreate } from "../types";
 import { ConnectionForm } from "./ConnectionForm";
@@ -125,5 +125,110 @@ describe("ConnectionForm first interaction", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Log it now" }));
     await submit();
     expect(onSubmit.mock.calls[0][0].first_interaction.interaction_type).toBe("outreach");
+  });
+});
+
+describe("ConnectionForm fields and enrichment", () => {
+  function setupFull(overrides: { onSubmit?: Mock; onEnrich?: Mock } = {}) {
+    const props = {
+      submitLabel: "Save",
+      onSubmit: vi.fn().mockResolvedValue(undefined),
+      onEnrich: vi.fn(),
+      onCancel: vi.fn(),
+      onFormChange: vi.fn(),
+      ...overrides,
+    };
+    render(<ConnectionForm {...props} />);
+    return props;
+  }
+
+  it("sends what was typed, with blanks as null", async () => {
+    const { onSubmit, onFormChange } = setupFull();
+    await userEvent.type(screen.getByLabelText("First name"), "Ada");
+    await userEvent.type(screen.getByLabelText("Last name"), "L");
+    await userEvent.type(screen.getByLabelText("Job title"), "CTO");
+    await userEvent.type(screen.getByLabelText("Company"), "Acme");
+    await userEvent.type(screen.getByLabelText("Email"), "ada@example.com");
+    await userEvent.type(screen.getByLabelText("Phone"), "555");
+    await userEvent.type(screen.getByLabelText("LinkedIn URL"), "https://linkedin.com/in/ada");
+    await userEvent.type(screen.getByLabelText("How you met"), "Conference");
+    await userEvent.type(screen.getByLabelText("General personal details"), "Likes tea");
+    await userEvent.type(screen.getByLabelText("Phone"), "{backspace}{backspace}{backspace}");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      first_name: "Ada",
+      last_name: "L",
+      job_title: "CTO",
+      company: "Acme",
+      email: "ada@example.com",
+      phone_number: null,
+      linkedin_url: "https://linkedin.com/in/ada",
+      source: "Conference",
+      notes_summary: "Likes tea",
+      status: "not_connected",
+    });
+    expect(onFormChange).toHaveBeenLastCalledWith(expect.objectContaining({ first_name: "Ada" }));
+  });
+
+  it("fills in from LinkedIn with Enter", async () => {
+    const onEnrich = vi.fn().mockResolvedValue({ first_name: "Ada", job_title: "CTO", linkedin_url: null });
+    setupFull({ onEnrich });
+    await userEvent.type(screen.getByLabelText(/Start from a LinkedIn profile/), "  linkedin.com/in/ada {Enter}");
+    expect(onEnrich).toHaveBeenCalledWith("linkedin.com/in/ada");
+    expect(await screen.findByRole("status")).toHaveTextContent("Filled in from LinkedIn. Check it over below.");
+    expect(screen.getByLabelText("First name")).toHaveValue("Ada");
+    expect(screen.getByLabelText("LinkedIn URL")).toHaveValue("linkedin.com/in/ada");
+  });
+
+  it("says when only the name came from the URL", async () => {
+    const onEnrich = vi.fn().mockResolvedValue({ first_name: "Ada", linkedin_url: "https://linkedin.com/in/ada" });
+    setupFull({ onEnrich });
+    await userEvent.type(screen.getByLabelText(/Start from a LinkedIn profile/), "linkedin.com/in/ada");
+    await userEvent.click(screen.getByRole("button", { name: "Fill in" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("We took the name from the URL.");
+    expect(screen.getByLabelText("LinkedIn URL")).toHaveValue("https://linkedin.com/in/ada");
+  });
+
+  it("shows enrichment errors", async () => {
+    const onEnrich = vi.fn().mockRejectedValue(new Error("Profile not found"));
+    setupFull({ onEnrich });
+    await userEvent.type(screen.getByLabelText(/Start from a LinkedIn profile/), "x{Enter}");
+    expect(await screen.findByText("Profile not found")).toBeInTheDocument();
+  });
+
+  it("uses a generic enrichment error", async () => {
+    const onEnrich = vi.fn().mockRejectedValue("x");
+    setupFull({ onEnrich });
+    await userEvent.type(screen.getByLabelText(/Start from a LinkedIn profile/), "x{Enter}");
+    expect(await screen.findByText("Enrichment failed")).toBeInTheDocument();
+  });
+
+  it("does nothing on Enter with an empty link", async () => {
+    const { onEnrich } = setupFull();
+    await userEvent.type(screen.getByLabelText(/Start from a LinkedIn profile/), "   {Enter}");
+    expect(onEnrich).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Fill in" })).toBeDisabled();
+  });
+
+  it("shows save errors, generic or not", async () => {
+    const onSubmit = vi.fn().mockRejectedValueOnce(new Error("Duplicate")).mockRejectedValueOnce("x");
+    setupFull({ onSubmit });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Duplicate")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Save failed")).toBeInTheDocument();
+  });
+
+  it("cancels", async () => {
+    const { onCancel } = setupFull();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalled();
+  });
+
+  it("asks for a status when the import didn't give one", () => {
+    render(<ConnectionForm initial={makeConnection({ status: "unknown" })} submitLabel="Save" onSubmit={vi.fn()} />);
+    expect(screen.getByText("Your import didn't say. Pick one.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.queryByLabelText(/Start from a LinkedIn profile/)).toBeNull();
   });
 });

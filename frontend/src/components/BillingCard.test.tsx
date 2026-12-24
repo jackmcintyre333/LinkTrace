@@ -58,3 +58,23 @@ describe("BillingCard", () => {
     expect(downloadExport).toHaveBeenCalled();
   });
 });
+
+describe("BillingCard edge cases", () => {
+  it("shows no date line without a billing period, or for an ended subscription", () => {
+    const { unmount } = render(<BillingCard user={makeUser({ subscription_status: "trialing", trial_ends_at: null })} />);
+    expect(screen.queryByText(/Next charge|Cancels on|Free trial ends/)).toBeNull();
+    unmount();
+    render(<BillingCard user={makeUser({ subscription_status: "canceled", current_period_end: "2027-02-01T00:00:00Z" })} />);
+    expect(screen.queryByText(/Next charge|Cancels on|Free trial ends/)).toBeNull();
+  });
+
+  it("shows errors, generic or not", async () => {
+    vi.mocked(api.openPortal).mockRejectedValueOnce(new Error("Portal down")).mockRejectedValueOnce("x");
+    render(<BillingCard user={makeUser()} />);
+    const manage = screen.getByRole("button", { name: "Manage billing" });
+    await userEvent.click(manage);
+    expect(await screen.findByText("Portal down")).toBeInTheDocument();
+    await userEvent.click(manage);
+    expect(await screen.findByText("Something went wrong")).toBeInTheDocument();
+  });
+});

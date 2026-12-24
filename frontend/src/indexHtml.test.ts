@@ -16,3 +16,9 @@ describe("index.html link previews", () => {
     expect(html).not.toMatch(/\bCRM\b/);
   });
 });
+
+describe("index.html third-party loads", () => {
+  it("does not pull stylesheets or fonts from Google Fonts", () => {
+    expect(html).not.toMatch(/fonts\.(googleapis|gstatic)\.com/);
+  });
+});

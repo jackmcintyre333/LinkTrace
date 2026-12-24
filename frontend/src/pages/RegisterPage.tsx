@@ -7,10 +7,9 @@ import { Alert } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { PASSWORD_RULES, isStrongPassword } from "../lib/passwordRules";
 import { redirectTo } from "../lib/redirect";
-import { priceAfterTrial } from "../lib/trialCopy";
 
 export function RegisterPage() {
-  const { register, billingConfig, billingEnabled } = useAuth();
+  const { register, billingEnabled } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -101,10 +100,7 @@ export function RegisterPage() {
           {loading ? "Creating account…" : "Start free trial"}
         </button>
         {billingEnabled && (
-          <p className="text-center text-sm text-ink-3">
-            Next, you'll add a card. You won't be charged until your 14-day trial ends,{" "}
-            {priceAfterTrial(billingConfig)}. Cancel anytime.
-          </p>
+          <p className="text-center text-sm text-ink-3">Cancel anytime</p>
         )}
       </form>
 

@@ -61,17 +61,16 @@ describe("RegisterPage", () => {
     expect(redirectTo).toHaveBeenCalledWith("https://checkout.stripe.test/s");
   });
 
-  it("explains the card step and founding price", () => {
+  it("says only that the trial can be cancelled anytime", () => {
     renderPage();
-    expect(screen.getByText(/you'll add a card/i)).toHaveTextContent(
-      "Next, you'll add a card. You won't be charged until your 14-day trial ends, then $5/mo founding price (normally $8). Cancel anytime.",
-    );
+    expect(screen.getByText("Cancel anytime")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/add a card|charged|\$5\/mo/i);
   });
 
-  it("quotes the regular price once founding spots are gone", () => {
-    billingConfig = config(0);
+  it("hides the cancel note when billing is off", () => {
+    billingConfig = null;
     renderPage();
-    expect(screen.getByText(/you'll add a card/i)).toHaveTextContent("then $8/mo. Cancel anytime.");
+    expect(screen.queryByText("Cancel anytime")).toBeNull();
   });
 
   it("blocks a weak password and says what is missing", async () => {

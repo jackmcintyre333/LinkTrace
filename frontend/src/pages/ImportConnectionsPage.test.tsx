@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -122,5 +122,141 @@ describe("ImportConnectionsPage", () => {
     expect(screen.queryByRole("heading", { name: "For the people you're connected with" })).not.toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText("Status, row 2"), "connected");
     expect(screen.getByRole("heading", { name: "For the people you're connected with" })).toBeInTheDocument();
+  });
+});
+
+describe("ImportConnectionsPage, more paths", () => {
+  const remapImport = vi.mocked(api.remapImport);
+
+  beforeEach(() => {
+    previewImport.mockReset().mockResolvedValue(preview);
+    remapImport.mockReset();
+    commitImport.mockReset().mockResolvedValue({ created: 1, duplicates: 0, failed: 0, results: [] });
+  });
+
+  it.each([
+    ["name", "Split into first and last name."],
+    ["email", "sorted into the right field"],
+    ["phone_number", "sorted into the right field"],
+    ["linkedin_url", "Tracking codes are removed"],
+    ["status", "Read as Connected"],
+    ["connected_at", "The day you connected."],
+    ["notes", "Added to the connection's notes as written."],
+    ["extra", 'Added to notes as "Name: …"'],
+    ["ignore", "This column won't be imported."],
+    ["company", "Saved as the connection's company."],
+  ] as const)("explains what mapping a column to %s does, and re-reads the sheet", async (field, help) => {
+    remapImport.mockResolvedValue({ ...preview, mapping: [field] });
+    await upload();
+    await userEvent.selectOptions(screen.getByLabelText('Save "Name" as'), field);
+    expect(remapImport).toHaveBeenCalledWith(
+      { headers: preview.headers, cells: preview.cells, row_numbers: preview.row_numbers },
+      [field],
+    );
+    expect(await screen.findByText(help, { exact: false })).toBeInTheDocument();
+  });
+
+  it("notes a column with no values", async () => {
+    previewImport.mockResolvedValue({ ...preview, cells: [[""], [""], [""]] });
+    await upload();
+    expect(screen.getByText("Every cell is empty")).toBeInTheDocument();
+  });
+
+  it("shows upload errors, generic or not", async () => {
+    previewImport.mockRejectedValueOnce(new Error("Not a spreadsheet"));
+    const { container } = render(
+      <MemoryRouter>
+        <ImportConnectionsPage />
+      </MemoryRouter>,
+    );
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    await userEvent.upload(input, new File(["x"], "x.csv"));
+    expect(await screen.findByText("Not a spreadsheet")).toBeInTheDocument();
+    previewImport.mockRejectedValueOnce("x");
+    await userEvent.upload(input, new File(["y"], "y.csv"));
+    expect(await screen.findByText("Something went wrong")).toBeInTheDocument();
+  });
+
+  it("accepts a dropped file and highlights the drop zone while dragging", async () => {
+    render(
+      <MemoryRouter>
+        <ImportConnectionsPage />
+      </MemoryRouter>,
+    );
+    const zone = screen.getByText("Drop a spreadsheet here").closest("label")!;
+    const file = new File(["Name\nAda"], "people.csv");
+    fireEvent.dragOver(zone);
+    expect(screen.getByText("Drop it here")).toBeInTheDocument();
+    fireEvent.dragLeave(zone);
+    expect(screen.getByText("Drop a spreadsheet here")).toBeInTheDocument();
+    fireEvent.drop(zone, { dataTransfer: { files: [file] } });
+    expect(previewImport).toHaveBeenCalledWith(file);
+    expect(await screen.findByRole("heading", { name: "Review your rows" })).toBeInTheDocument();
+  });
+
+  it("edits cells, ticks rows, and starts over", async () => {
+    await upload();
+    const all = screen.getByRole("checkbox", { name: "Include all rows" });
+    await userEvent.click(all);
+    expect(screen.getByText(/of 3 selected/)).toHaveTextContent("3 of 3 selected");
+    await userEvent.click(all);
+    expect(screen.getByRole("button", { name: "Import 0 people" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Include row 2" }));
+    expect(screen.getByRole("button", { name: "Import 1 person" })).toBeEnabled();
+
+    const rowCells = within(screen.getByRole("checkbox", { name: "Include row 2" }).closest("tr")!).getAllByRole("textbox");
+    await userEvent.type(rowCells[5], "Acme");
+    await userEvent.type(rowCells[rowCells.length - 1], "Met at a fair");
+    await userEvent.clear(screen.getByLabelText("Date connected, row 2"));
+    await userEvent.selectOptions(screen.getByLabelText("Status, row 2"), "unknown");
+    await userEvent.click(screen.getByRole("button", { name: "Import 1 person" }));
+    expect(commitImport.mock.calls[0][0][0]).toMatchObject({
+      company: "Acme",
+      notes_summary: "Met at a fair",
+      connected_at: null,
+      status: "unknown",
+    });
+    await screen.findByRole("link", { name: "View people" });
+  });
+
+  it("changes the default date for undated rows", async () => {
+    await upload();
+    const date = screen.getByLabelText("Connected date for rows without one");
+    fireEvent.change(date, { target: { value: "2026-03-04" } });
+    await userEvent.click(screen.getByRole("button", { name: /^Import/ }));
+    expect(commitImport.mock.calls[0][1]).toBe("2026-03-04");
+  });
+
+  it("reports what was skipped and lets you import again", async () => {
+    commitImport.mockResolvedValue({
+      created: 0,
+      duplicates: 1,
+      failed: 1,
+      results: [
+        { row_number: 2, outcome: "duplicate", message: "Already in your people" },
+        { row_number: 3, outcome: "failed", message: "Needs a name" },
+      ],
+    } as never);
+    await upload();
+    await userEvent.click(screen.getByRole("button", { name: /^Import/ }));
+    expect(await screen.findByText("duplicates skipped")).toBeInTheDocument();
+    expect(screen.getByText(/Already in your people/)).toBeInTheDocument();
+    expect(screen.getByText(/Needs a name/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Fill in missing info/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /Import another|Start over|again/i }));
+    expect(screen.getByText("Drop a spreadsheet here")).toBeInTheDocument();
+  });
+
+  it("shows duplicate and warning notes under a row", async () => {
+    previewImport.mockResolvedValue({
+      ...preview,
+      rows: [
+        row({ duplicate_of: "Ada Lovelace", issues: [{ level: "warning", field: "email", message: "Odd email" }] }),
+      ],
+    });
+    await upload();
+    expect(screen.getByText("Duplicate: Ada Lovelace")).toBeInTheDocument();
+    expect(screen.getByText("Odd email")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Include row 2" })).not.toBeChecked();
   });
 });

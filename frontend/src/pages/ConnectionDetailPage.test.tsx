@@ -458,3 +458,111 @@ describe("ConnectionDetailPage", () => {
     });
   });
 });
+
+describe("ConnectionDetailPage, person-level actions", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    mocked.getConnection.mockReset().mockResolvedValue(makeConnection());
+    mocked.listInteractions.mockReset().mockResolvedValue([meeting]);
+    mocked.updateConnection.mockReset();
+    mocked.deleteConnection.mockReset().mockResolvedValue(undefined);
+  });
+
+  function renderWithList() {
+    render(
+      <MemoryRouter initialEntries={["/connections/c1"]}>
+        <Routes>
+          <Route path="/connections/:id" element={<ConnectionDetailPage />} />
+          <Route path="/connections" element={<p>People list</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  }
+
+  it("shows the load error, generic or not", async () => {
+    mocked.getConnection.mockRejectedValueOnce(new Error("Not found"));
+    renderWithList();
+    expect(await screen.findByText("Not found")).toBeInTheDocument();
+  });
+
+  it("uses a generic load error", async () => {
+    mocked.getConnection.mockRejectedValueOnce("x");
+    renderWithList();
+    expect(await screen.findByText("Failed to load connection")).toBeInTheDocument();
+  });
+
+  it("deletes the person after confirming and goes back to People", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderWithList();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete connection" }));
+    expect(mocked.deleteConnection).toHaveBeenCalledWith("c1");
+    expect(await screen.findByText("People list")).toBeInTheDocument();
+  });
+
+  it("keeps the person when the confirmation is declined", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    renderWithList();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete connection" }));
+    expect(mocked.deleteConnection).not.toHaveBeenCalled();
+  });
+
+  it("shows why a delete failed, generic or not", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    mocked.deleteConnection.mockRejectedValueOnce(new Error("Locked")).mockRejectedValueOnce("x");
+    renderWithList();
+    const button = await screen.findByRole("button", { name: "Delete connection" });
+    await userEvent.click(button);
+    expect(await screen.findByText("Locked")).toBeInTheDocument();
+    await userEvent.click(button);
+    expect(await screen.findByText("Delete failed")).toBeInTheDocument();
+  });
+
+  it("links to email, phone and LinkedIn", async () => {
+    mocked.getConnection.mockResolvedValue(
+      makeConnection({ email: "ada@example.com", phone_number: "555", job_title: null, company: null }),
+    );
+    renderWithList();
+    expect(await screen.findByRole("link", { name: "Email Ada Lovelace" })).toHaveAttribute("href", "mailto:ada@example.com");
+    expect(screen.getByRole("link", { name: "Call Ada Lovelace" })).toHaveAttribute("href", "tel:555");
+    expect(screen.getByRole("link", { name: "Ada Lovelace on LinkedIn" })).toHaveAttribute("target", "_blank");
+    expect(screen.getByText("No role on file")).toBeInTheDocument();
+  });
+
+  it("undoes 'doesn't have one' for LinkedIn and company", async () => {
+    mocked.getConnection.mockResolvedValue(
+      makeConnection({ linkedin_url: null, linkedin_not_applicable: true, company: null, company_not_applicable: true }),
+    );
+    mocked.updateConnection.mockResolvedValue(makeConnection({ linkedin_url: null, company: null }));
+    renderWithList();
+    const undos = await screen.findAllByRole("button", { name: "Undo" });
+    expect(undos).toHaveLength(2);
+    await userEvent.click(undos[0]);
+    expect(mocked.updateConnection).toHaveBeenCalledWith("c1", { linkedin_not_applicable: false });
+    await waitFor(() => expect(screen.queryAllByRole("button", { name: "Undo" })).toHaveLength(0));
+  });
+
+  it("shows an error if undo fails, generic or not", async () => {
+    mocked.getConnection.mockResolvedValue(makeConnection({ company: null, company_not_applicable: true }));
+    mocked.updateConnection.mockRejectedValueOnce(new Error("Offline")).mockRejectedValueOnce("x");
+    renderWithList();
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Offline")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Save failed")).toBeInTheDocument();
+  });
+
+  it("opens the edit form from 'Add details' and cancels it", async () => {
+    mocked.getConnection.mockResolvedValue(makeConnection({ notes_summary: null }));
+    renderWithList();
+    await userEvent.click(await screen.findByRole("button", { name: "Add details" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit details" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("prompts to log an interaction for someone not connected", async () => {
+    mocked.getConnection.mockResolvedValue(makeConnection({ status: "pending", first_name: null }));
+    renderWithList();
+    expect(await screen.findByText("Log an interaction to connect with this person and schedule a follow-up")).toBeInTheDocument();
+  });
+});

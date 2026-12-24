@@ -62,3 +62,31 @@ describe("StartTrialPage", () => {
     expect(screen.getByRole("button", { name: "Resubscribe" })).toBeInTheDocument();
   });
 });
+
+describe("StartTrialPage errors", () => {
+  beforeEach(() => {
+    billingConfig = config(10);
+    user = makeUser({ subscription_status: null });
+    vi.mocked(api.startCheckout).mockReset();
+  });
+
+  it("shows checkout errors, generic or not", async () => {
+    vi.mocked(api.startCheckout).mockRejectedValueOnce(new Error("Stripe is down")).mockRejectedValueOnce("x");
+    renderPage();
+    const start = screen.getByRole("button", { name: "Start free trial" });
+    await userEvent.click(start);
+    expect(await screen.findByText("Stripe is down")).toBeInTheDocument();
+    await userEvent.click(start);
+    expect(await screen.findByText("Couldn't open checkout. Please try again.")).toBeInTheDocument();
+  });
+
+  it("shows checkout errors to a returning user, at the standard price", async () => {
+    billingConfig = config(0);
+    user = makeUser({ subscription_status: "canceled", trial_ends_at: "2026-01-01T00:00:00Z" });
+    vi.mocked(api.startCheckout).mockRejectedValue(new Error("Card declined"));
+    renderPage();
+    expect(screen.getByText("$8/mo")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Resubscribe" }));
+    expect(await screen.findByText("Card declined")).toBeInTheDocument();
+  });
+});

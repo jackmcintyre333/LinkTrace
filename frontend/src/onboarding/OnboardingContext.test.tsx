@@ -69,7 +69,14 @@ function saveStep(stepId: StepId, stepIndex = 0) {
   sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ active: true, stepIndex, stepId, userId: "u1" }));
 }
 
-const popoverTitle = (name: string) => screen.findByRole("heading", { name });
+// Only the tour popover's title: pages reuse some of the same words as headings
+// ("How to reach them", "Bring in a spreadsheet"), which would match too early.
+const popoverTitle = (name: string) =>
+  waitFor(() => {
+    const title = screen.getAllByRole("heading", { name }).find((h) => h.closest(".driver-popover"));
+    if (!title) throw new Error(`No tour popover titled "${name}"`);
+    return title;
+  });
 
 beforeEach(() => {
   sessionStorage.clear();
