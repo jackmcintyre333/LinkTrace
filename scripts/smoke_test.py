@@ -41,7 +41,8 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
     parser.add_argument("--email", default="smoke@example.com")
-    parser.add_argument("--password", default="testpass123")
+    # Must meet the sign-up password rules (app/schemas/auth.py).
+    parser.add_argument("--password", default="Smoke-test-pass1")
     args = parser.parse_args()
     base = args.base_url.rstrip("/")
 
@@ -74,13 +75,19 @@ def main() -> None:
     check("Register with invalid email/password -> 422", r.status_code == 422, str(r.status_code))
 
     section("Auth success")
-    client.post(
+    r = client.post(
         "/auth/register",
         json={"email": args.email, "password": args.password, "first_name": "Smoke", "last_name": "Test"},
     )
+    # 409: the account is left over from an earlier run against the same database.
+    check("Register", r.status_code in (201, 409), r.text)
     r = client.post("/auth/login", json={"email": args.email, "password": args.password})
     check("Login returns token", r.status_code == 200 and "access_token" in r.json(), r.text)
     token = r.json().get("access_token", "")
+    if not token:
+        # Every later check needs a session; stop here rather than crash.
+        print(f"\nResults: {PASS} passed, {FAIL} failed (stopped: no access token)")
+        sys.exit(1)
     headers = {"Authorization": f"Bearer {token}"}
 
     r = client.get("/auth/me", headers=headers)

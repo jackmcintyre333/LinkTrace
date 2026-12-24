@@ -87,7 +87,7 @@ def run(redis_url: str | None, n: int, db_dir: str) -> dict[str, list[float]]:
     app = create_app(f"sqlite:///{db}", redis_client=redis_client)
     results: dict[str, list[float]] = {}
     with TestClient(app) as client:
-        creds = {"email": "bench@example.com", "password": "benchpass123"}
+        creds = {"email": "bench@example.com", "password": "Bench-pass123"}
         client.post("/auth/register", json=creds).raise_for_status()
         results["login"] = [timed(lambda: client.post("/auth/login", json=creds)) for _ in range(n)]
         headers = {"Authorization": f"Bearer {client.post('/auth/login', json=creds).json()['access_token']}"}
