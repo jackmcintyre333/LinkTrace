@@ -1,0 +1,66 @@
+<!doctype html>
+<!-- Source of public/og-image.png (the link preview). Re-render with scripts/render-og.sh. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;1,500&family=Instrument+Sans:wght@400;500;600&display=block" />
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1200px; height: 630px; overflow: hidden; }
+  body {
+    background: #f5f2ea; color: #1f1d18; font-family: "Instrument Sans", sans-serif;
+    display: grid; grid-template-columns: 1.15fr 1fr; align-items: center; gap: 40px; padding: 0 72px;
+    background-image: radial-gradient(circle at 85% 30%, #e2ebe5 0, transparent 45%);
+  }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .brand span { font-family: "Playfair Display", serif; font-size: 34px; font-weight: 500; letter-spacing: -0.01em; }
+  h1 { font-family: "Playfair Display", serif; font-weight: 500; font-size: 58px; line-height: 1.06; margin-top: 44px; letter-spacing: -0.01em; }
+  h1 em { color: #2e5b4c; }
+  p.blurb { margin-top: 22px; font-size: 24px; line-height: 1.4; color: #5a5448; max-width: 560px; }
+  p.url { margin-top: 34px; font-size: 20px; font-weight: 600; color: #2e5b4c; }
+  .cards { position: relative; height: 380px; }
+  .card { position: absolute; background: #fffdf8; border: 1px solid #e3ddcf; border-radius: 22px; box-shadow: 0 30px 60px -30px rgba(60,45,20,.35); }
+  .main { top: 30px; left: 0; right: 0; padding: 26px 28px; transform: rotate(-2deg); }
+  .eyebrow { font-size: 14px; text-transform: uppercase; letter-spacing: .12em; color: #736c5c; font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 16px; margin-top: 18px; }
+  .avatar { width: 54px; height: 54px; border-radius: 50%; background: #f7e4da; color: #b0421d; display: grid; place-items: center; font-weight: 600; font-size: 20px; }
+  .name { font-size: 22px; font-weight: 600; }
+  .note { font-size: 17px; color: #736c5c; margin-top: 2px; }
+  .due { margin-left: auto; background: #f7e4da; color: #b0421d; font-size: 16px; font-weight: 600; padding: 6px 14px; border-radius: 999px; white-space: nowrap; }
+  .small { bottom: 10px; left: 40px; padding: 18px 22px; width: 300px; transform: rotate(2.5deg); }
+  .small .t { font-size: 14px; color: #736c5c; }
+  .small .b { font-size: 19px; font-weight: 600; margin-top: 4px; }
+  .small .g { font-size: 16px; color: #2e5b4c; margin-top: 8px; font-weight: 500; }
+</style>
+</head>
+<body>
+  <div>
+    <div class="brand">
+      <svg viewBox="0 0 32 32" width="52" height="52" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="#2e5b4c" />
+        <circle cx="12" cy="16" r="5.5" fill="none" stroke-width="2.5" stroke="#fffdf8" />
+        <circle cx="20" cy="16" r="5.5" fill="none" stroke-width="2.5" stroke="#f4dc8a" />
+      </svg>
+      <span>LinkTrace</span>
+    </div>
+    <h1>Remember the people who matter, and <em>when</em> to say hello.</h1>
+    <p class="blurb">Keep track of the people you meet, and get a reminder when it's time to reach out.</p>
+    <p class="url">linktrace.org · 14-day free trial</p>
+  </div>
+  <div class="cards">
+    <div class="card main">
+      <div class="eyebrow">Reach out today</div>
+      <div class="row">
+        <div class="avatar">MO</div>
+        <div><div class="name">Maya Okafor</div><div class="note">Coffee at the design meetup</div></div>
+        <div class="due">Due today</div>
+      </div>
+    </div>
+    <div class="card small">
+      <div class="t">Logged just now</div>
+      <div class="b">Call with Maya</div>
+      <div class="g">Next follow-up in 6 months</div>
+    </div>
+  </div>
+</body>
+</html>
