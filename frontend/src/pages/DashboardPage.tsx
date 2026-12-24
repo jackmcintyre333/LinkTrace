@@ -168,7 +168,7 @@ export function DashboardPage() {
                 ))}
               </ul>
               <Link to="/connections" className="link mt-3 inline-flex items-center gap-1 text-sm">
-                Everyone
+                People
                 <Icon name="forward" className="size-3.5" />
               </Link>
             </section>

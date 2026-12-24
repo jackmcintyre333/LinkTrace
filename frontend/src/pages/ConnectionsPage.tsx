@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { Icon } from "../components/Icon";
-import { Modal } from "../components/Modal";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { STATUS_LABELS, StatusBadge, StatusDot } from "../components/StatusBadge";
 import { Alert, Avatar, EmptyState, Loading, PageHeader, rise } from "../components/ui";
 import {
@@ -254,30 +254,15 @@ export function ConnectionsPage() {
       )}
 
       {pendingDelete && (
-        <Modal title="Delete this person?" onClose={() => !deleting && setPendingDelete(null)}>
-          <p className="text-ink-2">
-            {connectionName(pendingDelete.first_name, pendingDelete.last_name)} and all of their
-            interactions will be removed. This cannot be undone.
-          </p>
-          <div className="mt-6 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setPendingDelete(null)}
-              disabled={deleting}
-              className="btn btn-secondary"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => void confirmDelete()}
-              disabled={deleting}
-              className="btn btn-danger"
-            >
-              {deleting ? "Deleting…" : "Delete"}
-            </button>
-          </div>
-        </Modal>
+        <ConfirmModal
+          title="Delete this person?"
+          busy={deleting}
+          onConfirm={() => void confirmDelete()}
+          onCancel={() => setPendingDelete(null)}
+        >
+          {connectionName(pendingDelete.first_name, pendingDelete.last_name)} and all of their
+          interactions will be removed. This cannot be undone.
+        </ConfirmModal>
       )}
     </div>
   );

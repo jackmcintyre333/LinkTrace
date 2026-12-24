@@ -115,6 +115,8 @@ describe("DashboardPage", () => {
 
     const recent = screen.getByRole("region", { name: "Recently updated" });
     expect(within(recent).getAllByRole("link")[0]).toHaveTextContent("Alan Turing");
+    expect(within(recent).getByRole("link", { name: "People" })).toHaveAttribute("href", "/connections");
+    expect(within(recent).queryByRole("link", { name: "Everyone" })).not.toBeInTheDocument();
   });
 
   it("says when nobody is due", async () => {

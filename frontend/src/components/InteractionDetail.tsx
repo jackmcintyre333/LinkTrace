@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import { formatDate } from "../lib/utils";
 import type { Interaction } from "../types";
+import { ConfirmModal } from "./ConfirmModal";
 import { Icon } from "./Icon";
 import { InteractionForm } from "./InteractionForm";
 import { Modal } from "./Modal";
@@ -23,10 +24,10 @@ export function InteractionDetail({ interaction: i, onSaved, onDeleted }: Intera
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const title = system ? (i.status_from ? "Status changed" : "Added to your network") : INTERACTION_LABELS[i.interaction_type];
 
   const remove = async () => {
-    if (!window.confirm("Delete this interaction? This cannot be undone.")) return;
     setDeleting(true);
     setError(null);
     try {
@@ -36,6 +37,7 @@ export function InteractionDetail({ interaction: i, onSaved, onDeleted }: Intera
       setError(err instanceof Error ? err.message : "Delete failed");
     } finally {
       setDeleting(false);
+      setConfirmingDelete(false);
     }
   };
 
@@ -58,7 +60,7 @@ export function InteractionDetail({ interaction: i, onSaved, onDeleted }: Intera
                 <Icon name="edit" className="size-3.5" />
                 Edit
               </button>
-              <button type="button" onClick={() => void remove()} disabled={deleting} className="btn btn-danger btn-sm">
+              <button type="button" onClick={() => setConfirmingDelete(true)} disabled={deleting} className="btn btn-danger btn-sm">
                 <Icon name="trash" className="size-3.5" />
                 {deleting ? "Deleting…" : "Delete"}
               </button>
@@ -108,6 +110,17 @@ export function InteractionDetail({ interaction: i, onSaved, onDeleted }: Intera
           </div>
         )}
       </section>
+
+      {confirmingDelete && (
+        <ConfirmModal
+          title="Delete this interaction?"
+          busy={deleting}
+          onConfirm={() => void remove()}
+          onCancel={() => setConfirmingDelete(false)}
+        >
+          This cannot be undone.
+        </ConfirmModal>
+      )}
 
       {editing && (
         <Modal title="Edit interaction" onClose={() => setEditing(false)}>

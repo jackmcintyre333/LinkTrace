@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { redirectTo } from "../lib/redirect";
@@ -44,6 +44,19 @@ beforeEach(() => {
   });
 });
 
+/** Make renderButton inject an iframe the way Google's script does. */
+function renderInjectsIframe() {
+  let frame: HTMLIFrameElement | undefined;
+  vi.mocked(window.google!.accounts.id.renderButton).mockImplementation((el) => {
+    frame = document.createElement("iframe");
+    el.appendChild(frame);
+  });
+  return () => frame;
+}
+
+const placeholder = () => screen.queryByTestId("google-signin-placeholder");
+const container = () => screen.getByTestId("google-signin-container");
+
 describe("GoogleSignInButton", () => {
   it("renders nothing when Google sign-in is off", async () => {
     vi.mocked(api.authConfig).mockResolvedValue({ google_client_id: null });
@@ -79,5 +92,77 @@ describe("GoogleSignInButton", () => {
     await waitFor(() => expect(callback).toBeDefined());
     await callback!({ credential: "tok" });
     expect(onError).toHaveBeenLastCalledWith("Google sign-in failed");
+  });
+
+  it("shows a placeholder and keeps Google's button hidden until it renders", async () => {
+    vi.mocked(api.authConfig).mockResolvedValue({ google_client_id: "cid" });
+    await renderButton();
+    await waitFor(() => expect(window.google!.accounts.id.renderButton).toHaveBeenCalled());
+    expect(placeholder()).toBeInTheDocument();
+    expect(container()).toHaveClass("opacity-0");
+  });
+
+  it("stays hidden once the iframe appears, and reveals it after it loads", async () => {
+    vi.mocked(api.authConfig).mockResolvedValue({ google_client_id: "cid" });
+    const frame = renderInjectsIframe();
+    await renderButton();
+    await waitFor(() => expect(frame()).toBeDefined());
+    expect(container()).toHaveClass("opacity-0");
+    expect(placeholder()).toBeInTheDocument();
+    act(() => {
+      frame()!.dispatchEvent(new Event("load"));
+    });
+    expect(container()).toHaveClass("opacity-100");
+    expect(placeholder()).toBeNull();
+  });
+
+  it("reveals an iframe added after renderButton returns", async () => {
+    vi.mocked(api.authConfig).mockResolvedValue({ google_client_id: "cid" });
+    let el: HTMLElement | undefined;
+    vi.mocked(window.google!.accounts.id.renderButton).mockImplementation((e) => {
+      el = e;
+    });
+    await renderButton();
+    await waitFor(() => expect(el).toBeDefined());
+    const frame = document.createElement("iframe");
+    el!.appendChild(frame);
+    await waitFor(() => {
+      frame.dispatchEvent(new Event("load"));
+      expect(placeholder()).toBeNull();
+    });
+  });
+
+  it("reveals after a fallback timeout if the iframe never loads", async () => {
+    vi.mocked(api.authConfig).mockResolvedValue({ google_client_id: "cid" });
+    const frame = renderInjectsIframe();
+    const { REVEAL_FALLBACK_MS } = await import("./GoogleSignInButton");
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    await renderButton();
+    await waitFor(() => expect(frame()).toBeDefined());
+    const call = setTimeoutSpy.mock.calls.find(([, ms]) => ms === REVEAL_FALLBACK_MS);
+    expect(call).toBeDefined();
+    expect(placeholder()).toBeInTheDocument();
+    act(() => (call![0] as () => void)());
+    expect(placeholder()).toBeNull();
+    expect(container()).toHaveClass("opacity-100");
+    setTimeoutSpy.mockRestore();
+  });
+
+  it("cleans up its observer and timer on unmount", async () => {
+    vi.mocked(api.authConfig).mockResolvedValue({ google_client_id: "cid" });
+    const frame = renderInjectsIframe();
+    const clearSpy = vi.spyOn(globalThis, "clearTimeout");
+    const disconnectSpy = vi.spyOn(MutationObserver.prototype, "disconnect");
+    const { unmount } = await renderButton();
+    await waitFor(() => expect(frame()).toBeDefined());
+    const removeSpy = vi.spyOn(frame()!, "removeEventListener");
+    clearSpy.mockClear();
+    disconnectSpy.mockClear();
+    unmount();
+    expect(disconnectSpy).toHaveBeenCalled();
+    expect(clearSpy).toHaveBeenCalled();
+    expect(removeSpy).toHaveBeenCalledWith("load", expect.any(Function));
+    clearSpy.mockRestore();
+    disconnectSpy.mockRestore();
   });
 });

@@ -4,6 +4,8 @@ import { useAuth } from "../context/AuthContext";
 import { redirectTo } from "../lib/redirect";
 
 const GSI_SRC = "https://accounts.google.com/gsi/client";
+/** Reveal anyway if the iframe never fires `load`, so the button can't stay hidden. */
+export const REVEAL_FALLBACK_MS = 1500;
 
 interface GoogleId {
   initialize(config: { client_id: string; callback: (r: { credential: string }) => void }): void;
@@ -52,6 +54,9 @@ export function GoogleSignInButton({ onError }: { onError: (message: string | nu
   const { loginWithGoogle, billingEnabled } = useAuth();
   const ref = useRef<HTMLDivElement>(null);
   const [clientId, setClientId] = useState<string | null>(null);
+  // Google's iframe paints at a large, unstyled size before it resizes itself,
+  // so it stays invisible (but laid out) until it has loaded.
+  const [ready, setReady] = useState(false);
 
   // Read through a ref so Google's callback always sees the latest values.
   const latest = useRef({ loginWithGoogle, billingEnabled, onError });
@@ -68,10 +73,28 @@ export function GoogleSignInButton({ onError }: { onError: (message: string | nu
   useEffect(() => {
     if (!clientId) return;
     let cancelled = false;
+    let observer: MutationObserver | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let iframe: HTMLIFrameElement | null = null;
+    const reveal = () => !cancelled && setReady(true);
+    const watchFor = (el: HTMLElement) => {
+      const check = () => {
+        if (iframe) return;
+        iframe = el.querySelector("iframe");
+        if (!iframe) return;
+        observer?.disconnect();
+        iframe.addEventListener("load", reveal, { once: true });
+        timer = setTimeout(reveal, REVEAL_FALLBACK_MS);
+      };
+      observer = new MutationObserver(check);
+      observer.observe(el, { childList: true, subtree: true });
+      check();
+    };
     loadGsi()
       .then(() => {
         const gid = window.google?.accounts.id;
         if (cancelled || !gid || !ref.current) return;
+        watchFor(ref.current);
         gid.initialize({
           client_id: clientId,
           callback: async ({ credential }) => {
@@ -99,6 +122,9 @@ export function GoogleSignInButton({ onError }: { onError: (message: string | nu
       .catch((err: Error) => !cancelled && latest.current.onError(err.message));
     return () => {
       cancelled = true;
+      observer?.disconnect();
+      clearTimeout(timer);
+      iframe?.removeEventListener("load", reveal);
     };
   }, [clientId]);
 
@@ -106,7 +132,27 @@ export function GoogleSignInButton({ onError }: { onError: (message: string | nu
 
   return (
     <div className="mt-8">
-      <div ref={ref} className="flex h-10 w-full justify-center" />
+      {/* Fixed pill-sized slot: no layout jump, and the oversized first paint is clipped. */}
+      <div className="relative h-10 w-full overflow-hidden rounded-full">
+        {!ready && (
+          <div
+            data-testid="google-signin-placeholder"
+            aria-hidden="true"
+            className="absolute inset-0 flex items-center justify-center gap-2.5 rounded-full border border-line-strong bg-surface text-sm font-medium text-ink-3"
+          >
+            <span className="size-4 rounded-full bg-sunken motion-safe:animate-pulse" />
+            Continue with Google
+          </div>
+        )}
+        <div
+          ref={ref}
+          data-testid="google-signin-container"
+          aria-hidden={!ready}
+          className={`flex h-10 w-full justify-center transition-opacity duration-200 ${
+            ready ? "opacity-100" : "pointer-events-none opacity-0"
+          }`}
+        />
+      </div>
       <div className="mt-6 flex items-center gap-3 text-xs text-ink-3">
         <span className="h-px flex-1 bg-line" />
         or use email
