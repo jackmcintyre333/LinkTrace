@@ -51,7 +51,7 @@ describe("StartTrialPage", () => {
     billingConfig = config(0);
     renderPage();
     expect(screen.queryByText(/founding/i)).toBeNull();
-    expect(screen.getByText(/\$8\/mo/)).toBeInTheDocument();
+    expect(screen.getByText(/\$7\.99\/mo/)).toBeInTheDocument();
   });
 
   it("does not promise a trial to a returning user", () => {
@@ -85,7 +85,7 @@ describe("StartTrialPage errors", () => {
     user = makeUser({ subscription_status: "canceled", trial_ends_at: "2026-01-01T00:00:00Z" });
     vi.mocked(api.startCheckout).mockRejectedValue(new Error("Card declined"));
     renderPage();
-    expect(screen.getByText("$8/mo")).toBeInTheDocument();
+    expect(screen.getByText("$7.99/mo")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Resubscribe" }));
     expect(await screen.findByText("Card declined")).toBeInTheDocument();
   });

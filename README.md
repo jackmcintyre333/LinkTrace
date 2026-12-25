@@ -697,8 +697,8 @@ change card, invoices), receipts and the "your trial ends soon" email.
 | | |
 |---|---|
 | Plan | One plan, billed monthly |
-| Founding price | $5/mo for the first 1,000 members, kept while the subscription stays live |
-| Regular price | $8/mo once founding spots are gone |
+| Founding price | $4.99/mo for the first 1,000 members, kept while the subscription stays live |
+| Regular price | $7.99/mo once founding spots are gone |
 | Trial | 14 days, card collected up front, one trial per account |
 | After a subscription ends | Read-only: sign in, view and export, but no adding or editing |
 
@@ -736,8 +736,8 @@ test replica run this way).
 |---|---|
 | `STRIPE_SECRET_KEY` | Secret key (`sk_test_…` / `sk_live_…`) |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret of the webhook endpoint (`whsec_…`) |
-| `STRIPE_PRICE_FOUNDING` | Price id of the $5/mo founding price |
-| `STRIPE_PRICE_STANDARD` | Price id of the $8/mo regular price |
+| `STRIPE_PRICE_FOUNDING` | Price id of the $4.99/mo founding price |
+| `STRIPE_PRICE_STANDARD` | Price id of the $7.99/mo regular price |
 | `STRIPE_AUTOMATIC_TAX` | `true` to add sales tax with Stripe Tax (on in production) |
 
 In production the two secrets come from SSM (`/linktrace/prod/app/STRIPE_*`,
@@ -760,8 +760,8 @@ linktrace-gitops.
 
 Do this in test mode first, then again in live mode.
 
-1. **Product** "LinkTrace" with two recurring monthly prices: Founding $5.00 and
-   Standard $8.00. Copy both price ids.
+1. **Product** "LinkTrace" with two recurring monthly prices: Founding $4.99 and
+   Standard $7.99. Copy both price ids.
 2. **Settings → Business → Public details:** business name, support email
    (support.linktrace@gmail.com), and the URLs
    https://linktrace.org/terms and https://linktrace.org/privacy. Checkout

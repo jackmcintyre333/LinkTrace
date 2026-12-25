@@ -64,7 +64,7 @@ describe("RegisterPage", () => {
   it("says only that the trial can be cancelled anytime", () => {
     renderPage();
     expect(screen.getByText("Cancel anytime")).toBeInTheDocument();
-    expect(document.body.textContent).not.toMatch(/add a card|charged|\$5\/mo/i);
+    expect(document.body.textContent).not.toMatch(/add a card|charged|\$4\.99\/mo/i);
   });
 
   it("hides the cancel note when billing is off", () => {
