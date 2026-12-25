@@ -27,11 +27,11 @@ export function TermsPage() {
       <ul>
         <li>LinkTrace is billed monthly, in advance, through Stripe. Sales tax is added where required.</li>
         <li>
-          <strong>Founding price:</strong> the first 1,000 members pay $5 a month. That price stays the same
+          <strong>Founding price:</strong> the first 1,000 members pay $4.99 a month. That price stays the same
           for as long as your subscription stays active. If you cancel and come back later, the regular price
           applies.
         </li>
-        <li>The regular price is $8 a month. If we ever change it, we'll email you at least 30 days before your next charge.</li>
+        <li>The regular price is $7.99 a month. If we ever change it, we'll email you at least 30 days before your next charge.</li>
       </ul>
 
       <h2>Cancelling</h2>

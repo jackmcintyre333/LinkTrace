@@ -55,23 +55,23 @@ describe("LandingPage pricing", () => {
     billingConfig = config(973);
     renderPage();
     expect(screen.getByText(/founding spots left/)).toHaveTextContent("973 of 1,000 founding spots left");
-    expect(screen.getByText("$5")).toBeInTheDocument();
-    expect(screen.getByText("$8")).toHaveClass("line-through");
+    expect(screen.getByText("$4.99")).toBeInTheDocument();
+    expect(screen.getByText("$7.99")).toHaveClass("line-through");
   });
 
   it("hides counter when config fails", () => {
     billingConfig = null;
     renderPage();
     expect(screen.queryByText(/founding spots left/)).toBeNull();
-    expect(screen.getByText("$5")).toBeInTheDocument();
+    expect(screen.getByText("$4.99")).toBeInTheDocument();
   });
 
   it("shows standard price when founding full", () => {
     billingConfig = config(0);
     renderPage();
     expect(screen.queryByText(/founding spots left/)).toBeNull();
-    expect(screen.queryByText("$5")).toBeNull();
-    expect(screen.getByText("$8")).not.toHaveClass("line-through");
+    expect(screen.queryByText("$4.99")).toBeNull();
+    expect(screen.getByText("$7.99")).not.toHaveClass("line-through");
   });
 
   it("has a founder note signed by Jack McIntyre and true trust claims", () => {

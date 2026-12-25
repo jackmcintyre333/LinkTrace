@@ -21,7 +21,7 @@ describe("BillingCard", () => {
         user={makeUser({ subscription_status: "trialing", is_founding_member: true, trial_ends_at: "2027-01-29T15:00:00Z" })}
       />,
     );
-    expect(screen.getByText("Founding member · $5/mo, locked in")).toBeInTheDocument();
+    expect(screen.getByText("Founding member · $4.99/mo, locked in")).toBeInTheDocument();
     expect(screen.getByText(/Free trial ends/)).toHaveTextContent("Free trial ends Jan 29, 2027");
   });
 
@@ -29,7 +29,7 @@ describe("BillingCard", () => {
     render(
       <BillingCard user={makeUser({ subscription_status: "active", current_period_end: "2027-02-15T15:00:00Z" })} />,
     );
-    expect(screen.getByText("LinkTrace · $8/mo")).toBeInTheDocument();
+    expect(screen.getByText("LinkTrace · $7.99/mo")).toBeInTheDocument();
     expect(screen.getByText(/Next charge/)).toHaveTextContent("Next charge Feb 15, 2027");
   });
 
