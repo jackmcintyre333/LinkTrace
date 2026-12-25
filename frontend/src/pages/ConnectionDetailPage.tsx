@@ -364,17 +364,17 @@ export function ConnectionDetailPage() {
                 </div>
               </dl>
             </section>
+
+          <MessageDrafter
+            connection={connection}
+            senderName={[user?.first_name, user?.last_name].filter(Boolean).join(" ") || null}
+          />
         </div>
 
         <aside className="space-y-6 lg:sticky lg:top-10 lg:self-start">
           {!small && showFollowUp && followUp}
 
           {!logFormOnTop && logForm}
-
-          <MessageDrafter
-            connection={connection}
-            senderName={[user?.first_name, user?.last_name].filter(Boolean).join(" ") || null}
-          />
         </aside>
       </div>
     </div>

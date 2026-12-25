@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MESSAGE_TEMPLATES, MY_NAME_FALLBACK, fillTemplate, wordCount } from "./messageTemplates";
+import { LINKEDIN_NOTE_LIMIT, MESSAGE_TEMPLATES, MY_NAME_FALLBACK, fillTemplate } from "./messageTemplates";
 
 const SAMPLE = { firstName: "Ada", lastName: "Lovelace", company: "Analytical Engines", myName: "Grace Hopper" };
 
@@ -17,10 +17,17 @@ describe("MESSAGE_TEMPLATES", () => {
     }
   });
 
-  it.each(MESSAGE_TEMPLATES.map((t) => [t.name, t] as const))("%s is 200–300 words once filled", (_, t) => {
-    const words = wordCount(fillTemplate(t, SAMPLE).body);
-    expect(words).toBeGreaterThanOrEqual(200);
-    expect(words).toBeLessThanOrEqual(300);
+  it.each(MESSAGE_TEMPLATES.map((t) => [t.name, t] as const))("%s is ~150 characters once filled", (_, t) => {
+    const chars = fillTemplate(t, SAMPLE).body.length;
+    expect(chars).toBeGreaterThanOrEqual(120);
+    expect(chars).toBeLessThanOrEqual(180);
+  });
+
+  it("leaves room to personalise within LinkedIn's limit, even with long names", () => {
+    const long = { firstName: "Bartholomew", company: "International Business Machines", myName: "Alexandria Ocasio-Smith" };
+    for (const t of MESSAGE_TEMPLATES) {
+      expect(fillTemplate(t, long).body.length, t.id).toBeLessThanOrEqual(LINKEDIN_NOTE_LIMIT - 80);
+    }
   });
 
   it("only uses the documented placeholders", () => {
@@ -57,14 +64,5 @@ describe("fillTemplate", () => {
 
   it("trims values", () => {
     expect(fillTemplate(congrats, { firstName: "  Ada " }).body).toMatch(/^Hi Ada,/);
-  });
-});
-
-describe("wordCount", () => {
-  it("counts words across whitespace", () => {
-    expect(wordCount("")).toBe(0);
-    expect(wordCount("   \n ")).toBe(0);
-    expect(wordCount("one")).toBe(1);
-    expect(wordCount("  Hi Ada,\n\nHow are\tyou?  ")).toBe(5);
   });
 });

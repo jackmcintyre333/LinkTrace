@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { MESSAGE_TEMPLATES, fillTemplate, wordCount, type MessageTemplate } from "../lib/messageTemplates";
+import { LINKEDIN_NOTE_LIMIT, MESSAGE_TEMPLATES, fillTemplate, type MessageTemplate } from "../lib/messageTemplates";
 import type { Connection } from "../types";
 import { Icon } from "./Icon";
 
@@ -97,7 +97,8 @@ export function MessageDrafter({ connection, senderName }: MessageDrafterProps) 
     else load(tid);
   };
 
-  const words = wordCount(draft.body);
+  const chars = draft.body.length;
+  const overLimit = chars > LINKEDIN_NOTE_LIMIT;
   const panelId = `${id}-panel`;
 
   return (
@@ -107,7 +108,7 @@ export function MessageDrafter({ connection, senderName }: MessageDrafterProps) 
           <h2 id={`${id}-heading`} className="eyebrow">
             Draft a message
           </h2>
-          {!open && <p className="mt-1.5 text-sm text-ink-2">Start from a template, tweak it, then copy.</p>}
+          {!open && <p className="mt-1.5 text-sm text-ink-2">Start from a short template, personalise it, then copy.</p>}
         </div>
         <button
           type="button"
@@ -193,18 +194,27 @@ export function MessageDrafter({ connection, senderName }: MessageDrafterProps) 
               <label htmlFor={`${id}-body`} className="label">
                 Message
               </label>
-              <span className="text-[13px] text-ink-3 tabular-nums">
-                {words} {words === 1 ? "word" : "words"}
+              <span
+                id={`${id}-count`}
+                className={`text-[13px] tabular-nums ${overLimit ? "font-medium text-danger" : "text-ink-3"}`}
+              >
+                {chars} / {LINKEDIN_NOTE_LIMIT}
+                {overLimit && " · over LinkedIn's limit"}
               </span>
             </div>
             <textarea
               id={`${id}-body`}
               ref={bodyRef}
-              rows={12}
+              rows={5}
               value={draft.body}
+              aria-describedby={`${id}-count ${id}-hint`}
               onChange={(e) => setDraft((d) => ({ ...d, body: e.target.value }))}
               className="input resize-y text-sm leading-relaxed"
             />
+            <p id={`${id}-hint`} className="mt-1.5 text-[13px] text-ink-3">
+              Replace the [bracketed] bits with something personal. LinkedIn notes max out at {LINKEDIN_NOTE_LIMIT}{" "}
+              characters.
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
