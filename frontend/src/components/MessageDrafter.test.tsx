@@ -53,7 +53,7 @@ describe("MessageDrafter", () => {
     expect(body().value).toMatch(/^Hi Ada,/);
     expect(body().value).toContain("new role at Analytical Engines");
     expect(body().value.trimEnd()).toMatch(/Grace Hopper$/);
-    expect(screen.getByText(/^\d+ words$/)).toBeInTheDocument();
+    expect(screen.getByText(/^\d+ \/ 300$/)).toBeInTheDocument();
   });
 
   it("falls back when details are missing", async () => {
@@ -67,7 +67,7 @@ describe("MessageDrafter", () => {
     const { user, writeText } = await setup();
     await user.clear(body());
     await user.type(body(), "Hi Ada, quick hello");
-    expect(screen.getByText("4 words")).toBeInTheDocument();
+    expect(screen.getByText("19 / 300")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Copy" }));
     expect(writeText).toHaveBeenCalledWith("Hi Ada, quick hello");
@@ -137,6 +137,14 @@ describe("MessageDrafter", () => {
     expect(template()).toHaveValue("alumni-reconnect");
     expect(subject()).toHaveValue("Fellow alum saying hello");
     expect(body().value).toMatch(/^Hi Ada,/);
+  });
+
+  it("flags a message over LinkedIn's 300-character limit", async () => {
+    const { user } = await setup();
+    await user.clear(body());
+    await user.click(body());
+    await user.paste("x".repeat(301));
+    expect(screen.getByText(/^301 \/ 300/)).toHaveTextContent("over LinkedIn's limit");
   });
 
   it("re-fills for a different person", async () => {
