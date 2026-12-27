@@ -143,6 +143,7 @@ version=$(kubectl -n linktrace get deploy api -o jsonpath='{.spec.template.spec.
 # read through the API server's pod proxy).
 tunnel_count() {
   [[ -n $instance ]] || return 0
+  # After stress the API server may be down: callers treat failure as "unknown".
   local pod
   pod=$(kubectl -n linktrace get pods -l app.kubernetes.io/name=frontend -o jsonpath='{.items[0].metadata.name}')
   kubectl get --raw "/api/v1/namespaces/linktrace/pods/$pod:2000/proxy/metrics" 2>/dev/null \
@@ -164,7 +165,7 @@ write_meta() { # write_meta <dir> <profile> <start> <end> <tunnel requests>
   local dir=$1 credits="" cw="{}"
   if [[ -n $instance ]]; then
     credits=$(aws ec2 describe-instance-credit-specifications --instance-ids "$instance" \
-      --query 'InstanceCreditSpecifications[0].CpuCredits' --output text)
+      --query 'InstanceCreditSpecifications[0].CpuCredits' --output text 2>/dev/null || true)
     # CloudWatch has 5-minute points; ask for the run plus a margin.
     local pts
     pts=$(aws cloudwatch get-metric-statistics --namespace AWS/EC2 --metric-name CPUCreditBalance \
@@ -220,7 +221,7 @@ for profile in "${profiles[@]}"; do
   wait_healthy || { status=1; break; }
   dir=$results/$run/$profile
   mkdir -p "$dir"
-  before=$(tunnel_count)
+  before=$(tunnel_count || true)
   bash sampler.sh "$dir/server.csv" & sampler_pid=$!
   start=$(date +%s)
   log "running $profile (live: http://localhost:5665)"
@@ -258,7 +259,7 @@ for profile in "${profiles[@]}"; do
 
   end=$(date +%s)
   kill "$sampler_pid" 2>/dev/null || true
-  after=$(tunnel_count)
+  after=$(tunnel_count || true)
   tunnel=""
   [[ -n $before && -n $after ]] && tunnel=$((after - before))
   write_meta "$dir" "$profile" "$start" "$end" "$tunnel"
