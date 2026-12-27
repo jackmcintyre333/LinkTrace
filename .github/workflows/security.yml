@@ -247,6 +247,13 @@ jobs:
           issue_title: "ZAP nightly: web baseline"
           artifact_name: zap-nightly-web
 
+      # The baseline's reports are owned by its container's user, so the API
+      # scan can't overwrite them (Errno 13 on report_json.json, exit code 3).
+      # They're already uploaded as zap-nightly-web by this point.
+      - name: Remove baseline reports
+        if: ${{ !cancelled() }}
+        run: sudo rm -f report_html.html report_md.md report_json.json
+
       # Unauthenticated: endpoints behind login only show their 401 handling.
       - name: API scan
         if: ${{ !cancelled() }}
