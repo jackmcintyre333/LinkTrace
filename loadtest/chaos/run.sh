@@ -71,6 +71,16 @@ duration=$(sed -n 's/^  duration: *//p' <<<"$doc")
 
 kind=$(sed -n 's/^kind: *//p' <<<"$doc" | tr '[:upper:]' '[:lower:]')
 
+# A fault that starves the node can restart Chaos Mesh's own controller; its
+# webhook then rejects the next apply ("no endpoints available for service
+# chaos-mesh-controller-manager"). Wait for it to be ready again first.
+api_up
+if ! kubectl -n chaos-mesh wait pod -l app.kubernetes.io/component=controller-manager \
+  --for=condition=Ready --timeout="${CONTROLLER_WAIT:-300}s" >/dev/null 2>&1; then
+  stamp "ERROR: Chaos Mesh controller not ready after ${CONTROLLER_WAIT:-300}s; fault not run" >&2
+  exit 1
+fi
+
 stamp "start"
 applied=1
 k apply -f "$doc_file"
