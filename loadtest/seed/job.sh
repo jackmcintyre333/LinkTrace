@@ -16,7 +16,10 @@ k() { ${KUBECTL:-kubectl} -n "$ns" "$@"; }
 here=$(cd "$(dirname "$0")" && pwd)
 
 if [[ $action == seed ]] && ! k get secret loadtest >/dev/null 2>&1; then
-  k create secret generic loadtest --from-literal=LOADTEST_PASSWORD="$(head -c 24 /dev/urandom | base64 | tr -d '/+=')"
+  # The api rejects passwords without an uppercase letter, a lowercase letter,
+  # a number and a special character (app/schemas/auth.py): the suffix makes
+  # sure all four are there, whatever the random part holds.
+  k create secret generic loadtest --from-literal=LOADTEST_PASSWORD="$(head -c 24 /dev/urandom | base64 | tr -d '/+=')-Aa1"
 fi
 
 # Same image and config/secrets as the running api, so the script matches the
