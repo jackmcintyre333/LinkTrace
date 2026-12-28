@@ -110,7 +110,7 @@ Backend-first personal networking CRM. Track connections, interaction history, f
 |-------|---------|
 | `users` | Account + auth |
 | `connections` | People in your network (soft-deleted, not destroyed) |
-| `interactions` | Append-only timeline of conversations and status changes |
+| `interactions` | Timeline of conversations and status changes. Logged interactions can be edited or deleted; status changes are recorded automatically |
 | `reminder_notifications` | One row per follow-up reminder email (the worker's ledger) |
 | `stripe_events` | Stripe webhook event ids already handled; see [Billing](#billing-subscriptions) |
 

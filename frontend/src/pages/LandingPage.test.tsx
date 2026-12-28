@@ -35,6 +35,11 @@ describe("LandingPage", () => {
     expect(document.body.textContent).not.toMatch(/Figma|Linear|Ramp/);
   });
 
+  it("doesn't claim history can't be changed, since logged interactions are editable", () => {
+    renderPage();
+    expect(document.body.textContent).not.toMatch(/append-only|can't be (quietly )?edited|honest (history|record)/i);
+  });
+
   it("uses the agreed plain-language copy", () => {
     renderPage();
     expect(screen.getByText("For important people you truly care about")).toBeInTheDocument();
