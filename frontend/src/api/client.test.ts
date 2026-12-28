@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, SubscriptionRequiredError, api, downloadExport, setToken } from "./client";
+import { ApiError, SubscriptionRequiredError, api, downloadExport, forgetLegacyToken } from "./client";
 
 function respond(status: number, body: unknown) {
   vi.stubGlobal(
@@ -46,27 +46,25 @@ describe("request plumbing", () => {
     };
   }
 
-  it("sends the bearer token when signed in, and not for public endpoints", async () => {
-    setToken("tok");
+  it("sends the session cookie and the CSRF header, never a bearer token", async () => {
+    localStorage.setItem("linktrace_token", "old");
     const last = capture(200, {});
     await api.me();
-    expect(last().headers.Authorization).toBe("Bearer tok");
-    await api.login("a@b.c", "pw");
+    expect(last().init.credentials).toBe("include");
+    expect(last().headers["X-Requested-With"]).toBe("fetch");
     expect(last().headers.Authorization).toBeUndefined();
+  });
+
+  it("forgetLegacyToken removes a token left by older builds", () => {
+    localStorage.setItem("linktrace_token", "old");
+    forgetLegacyToken();
+    expect(localStorage.getItem("linktrace_token")).toBeNull();
   });
 
   it("tells the server the user's time zone", async () => {
     const last = capture(200, {});
     await api.me();
     expect(last().headers["X-Time-Zone"]).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
-  });
-
-  it("setToken(null) signs out", async () => {
-    setToken("tok");
-    setToken(null);
-    const last = capture();
-    await api.me();
-    expect(last().headers.Authorization).toBeUndefined();
   });
 
   it("returns undefined for 204 responses", async () => {
@@ -142,8 +140,7 @@ describe("downloadExport", () => {
     localStorage.clear();
   });
 
-  it("downloads the CSV with the token and time zone", async () => {
-    setToken("tok");
+  it("downloads the CSV with the session cookie and time zone", async () => {
     const fetchMock = vi.fn(() => Promise.resolve(new Response("a,b", { status: 200 })));
     vi.stubGlobal("fetch", fetchMock);
     const createObjectURL = vi.fn(() => "blob:x");
@@ -154,7 +151,8 @@ describe("downloadExport", () => {
     await downloadExport();
 
     expect(fetchMock).toHaveBeenCalledWith("/api/connections/export.csv", {
-      headers: { Authorization: "Bearer tok", "X-Time-Zone": Intl.DateTimeFormat().resolvedOptions().timeZone },
+      credentials: "include",
+      headers: { "X-Time-Zone": Intl.DateTimeFormat().resolvedOptions().timeZone, "X-Requested-With": "fetch" },
     });
     expect(click).toHaveBeenCalled();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:x");

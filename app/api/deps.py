@@ -9,13 +9,16 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.auth.cookie import CSRF_HEADER, SESSION_COOKIE
 from app.auth.jwt import decode_access_token
 from app.db.redis_client import OptionalRedis
 from app.db.session import get_db as _yield_db_session
 from app.models.user import User
 from app.services import billing
 
-security = HTTPBearer()
+# auto_error off: a browser sends the session cookie instead of the header.
+security = HTTPBearer(auto_error=False)
+READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _session_factory: sessionmaker | None = None
 _redis = OptionalRedis(None)
 
@@ -47,10 +50,17 @@ DbSession = Annotated[Session, Depends(get_db)]
 
 
 def get_current_user(
+    request: Request,
     db: DbSession,
-    credentials: HTTPAuthorizationCredentials = Depends(security),
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
 ) -> User:
-    claims = decode_access_token(credentials.credentials)
+    if credentials is not None:
+        token: str | None = credentials.credentials
+    else:
+        token = request.cookies.get(SESSION_COOKIE)
+        if token and request.method not in READ_METHODS and CSRF_HEADER not in request.headers:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Missing CSRF header")
+    claims = decode_access_token(token) if token else None
     user = db.scalar(select(User).where(User.id == claims[0])) if claims else None
     # A token older than the user's token_version was revoked by a logout.
     if claims is None or user is None or claims[1] != user.token_version:
@@ -82,9 +92,6 @@ def get_user_tz(x_time_zone: Annotated[str | None, Header(max_length=64)] = None
 
 
 UserTz = Annotated[tzinfo, Depends(get_user_tz)]
-
-
-READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 def require_write_access(request: Request, user: CurrentUser) -> None:

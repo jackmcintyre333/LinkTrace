@@ -57,28 +57,24 @@ describe("AuthProvider", () => {
     expect(result.current.billingEnabled).toBe(false);
   });
 
-  it("drops a rejected token", async () => {
-    localStorage.setItem("linktrace_token", "stale");
+  it("is signed out when the session is rejected", async () => {
     vi.mocked(api.me).mockRejectedValue(new ApiError(401, "nope"));
     const { result } = await renderAuth();
     expect(result.current.user).toBeNull();
+  });
+
+  it("removes a token left in localStorage by older builds", async () => {
+    localStorage.setItem("linktrace_token", "old");
+    await renderAuth();
     expect(localStorage.getItem("linktrace_token")).toBeNull();
   });
 
-  it("keeps the token on other errors (e.g. offline)", async () => {
-    localStorage.setItem("linktrace_token", "keep");
-    vi.mocked(api.me).mockRejectedValue(new Error("offline"));
-    const { result } = await renderAuth();
-    expect(result.current.user).toBeNull();
-    expect(localStorage.getItem("linktrace_token")).toBe("keep");
-  });
-
-  it("login stores the token and loads the user", async () => {
+  it("login loads the user without storing a token", async () => {
     vi.mocked(api.me).mockRejectedValueOnce(new Error("signed out"));
     const { result } = await renderAuth();
     await act(() => result.current.login("ada@example.com", "pw"));
     expect(api.login).toHaveBeenCalledWith("ada@example.com", "pw");
-    expect(localStorage.getItem("linktrace_token")).toBe("tok");
+    expect(localStorage.getItem("linktrace_token")).toBeNull();
     expect(result.current.user).not.toBeNull();
   });
 
@@ -89,7 +85,7 @@ describe("AuthProvider", () => {
       outcome = await result.current.loginWithGoogle("cred");
     });
     expect(outcome).toEqual({ created: true });
-    expect(localStorage.getItem("linktrace_token")).toBe("gtok");
+    expect(localStorage.getItem("linktrace_token")).toBeNull();
   });
 
   it("register creates the account then signs in", async () => {
@@ -101,11 +97,10 @@ describe("AuthProvider", () => {
 
   it("logout clears locally even if the server call fails", async () => {
     vi.mocked(api.logout).mockRejectedValue(new Error("offline"));
-    localStorage.setItem("linktrace_token", "tok");
     const { result } = await renderAuth();
     act(() => result.current.logout());
+    expect(api.logout).toHaveBeenCalled();
     expect(result.current.user).toBeNull();
-    expect(localStorage.getItem("linktrace_token")).toBeNull();
   });
 
   it("refreshUser returns the fresh user, or null on failure", async () => {

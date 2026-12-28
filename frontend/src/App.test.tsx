@@ -35,7 +35,6 @@ function renderApp(path = "/") {
 
 describe("trial gate", () => {
   beforeEach(() => {
-    localStorage.setItem("linktrace_token", "t");
     vi.mocked(api.billingConfig).mockResolvedValue({
       enabled: true,
       founding_limit: 1000,

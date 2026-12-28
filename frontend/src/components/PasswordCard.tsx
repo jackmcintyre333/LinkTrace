@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { api, setToken } from "../api/client";
+import { api } from "../api/client";
 import { isStrongPassword } from "../lib/passwordRules";
 import { PasswordRules } from "./PasswordRules";
 import { Alert } from "./ui";
@@ -23,9 +23,8 @@ export function PasswordCard({ hasPassword }: { hasPassword: boolean }) {
     setBusy(true);
     setError(null);
     try {
-      const { access_token } = await api.changePassword(current, next);
-      // Other sessions were signed out; this token keeps this tab signed in.
-      setToken(access_token);
+      // Other sessions are signed out; the API sets a fresh cookie for this one.
+      await api.changePassword(current, next);
       setCurrent("");
       setNext("");
       setTriedSubmit(false);

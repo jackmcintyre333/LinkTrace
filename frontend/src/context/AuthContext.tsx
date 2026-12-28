@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, setToken, ApiError } from "../api/client";
+import { api, forgetLegacyToken } from "../api/client";
 import type { BillingConfig, User } from "../types";
 
 interface AuthContextValue {
@@ -52,15 +52,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const me = await api.me();
       setUser(me);
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-        setToken(null);
-      }
+    } catch {
       setUser(null);
     }
   }, []);
 
   useEffect(() => {
+    forgetLegacyToken();
     // Both must be known before routing decides whether to show the trial gate.
     void Promise.all([loadBilling(), loadUser()]).finally(() => setLoading(false));
   }, [loadBilling, loadUser]);
@@ -76,15 +74,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
-    const { access_token } = await api.login(email, password);
-    setToken(access_token);
+    // The API sets the session cookie.
+    await api.login(email, password);
     const me = await api.me();
     setUser(me);
   }, []);
 
   const loginWithGoogle = useCallback(async (credential: string) => {
-    const { access_token, created } = await api.loginWithGoogle(credential);
-    setToken(access_token);
+    const { created } = await api.loginWithGoogle(credential);
     setUser(await api.me());
     return { created };
   }, []);
@@ -108,10 +105,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => {
-    // Revoke on the server, but log out locally even if that call fails
-    // (offline, token already expired).
+    // Revokes the session and clears the cookie; log out locally even if
+    // that call fails (offline).
     void api.logout().catch(() => undefined);
-    setToken(null);
     setUser(null);
   }, []);
 
