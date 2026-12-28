@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 
 from app import analytics
-from app.api.deps import CurrentUserId, DbSession, require_write_access
+from app.api.deps import CurrentUserId, DbSession, UserTz, require_write_access
 from app.schemas.spreadsheet_import import (
     ImportCommitRequest,
     ImportCommitResponse,
@@ -47,6 +47,7 @@ def commit_import(
     payload: ImportCommitRequest,
     db: DbSession,
     user_id: CurrentUserId,
+    user_tz: UserTz,
 ) -> ImportCommitResponse:
     result = import_service.commit_import(
         db,
@@ -55,6 +56,7 @@ def commit_import(
         payload.default_date,
         interaction_type=payload.interaction_type,
         followup_months=payload.followup_months,
+        user_tz=user_tz,
     )
     analytics.emit(
         "spreadsheet_imported",

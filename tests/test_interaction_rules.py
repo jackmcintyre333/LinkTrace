@@ -1,7 +1,8 @@
 """Backdating, editing and deleting interactions; follow-ups only for connected
 people; first interaction on becoming connected; import batch options."""
 
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -541,34 +542,68 @@ def test_older_interaction_leaves_the_followup_alone(client, auth_headers):
 
 
 @pytest.mark.parametrize(
-    ("offset", "latest_hour", "same_day_hour"),
+    ("zone", "latest_hour", "same_day_hour"),
     [
-        (-300, 20, 12),  # New York: 8pm is already the next day in UTC
-        (780, 14, 12),  # Auckland: noon is still the previous day in UTC
+        ("America/New_York", 20, 12),  # 8pm is already the next day in UTC
+        ("Pacific/Auckland", 14, 9),  # 9am is still the previous day in UTC
     ],
 )
-def test_same_day_is_judged_in_the_users_time_zone(client, auth_headers, offset, latest_hour, same_day_hour):
-    tz = timezone(timedelta(minutes=offset))
-    day = _days_ago(5).replace(tzinfo=tz, minute=0, second=0)
+def test_same_day_is_judged_in_the_users_time_zone(client, auth_headers, zone, latest_hour, same_day_hour):
+    headers = {**auth_headers, "X-Time-Zone": zone}
+    day = _days_ago(5).replace(tzinfo=ZoneInfo(zone), minute=0, second=0)
     latest, same_day = day.replace(hour=latest_hour), day.replace(hour=same_day_hour)
     assert latest.astimezone(UTC).date() != same_day.astimezone(UTC).date()
     soon = (datetime.now(UTC) + timedelta(days=20)).isoformat()
 
-    connection = _create(client, auth_headers, status="connected")
-    _log(client, auth_headers, connection["id"], latest.astimezone(UTC))
-    log = {"followup_reminder_date": soon, "utc_offset_minutes": offset}
-    _log(client, auth_headers, connection["id"], same_day.astimezone(UTC), **log)
-    assert _at(_get(client, auth_headers, connection["id"])["next_followup_at"]) == _at(soon)
+    connection = _create(client, headers, status="connected")
+    _log(client, headers, connection["id"], latest.astimezone(UTC))
+    _log(client, headers, connection["id"], same_day.astimezone(UTC), followup_reminder_date=soon)
+    assert _at(_get(client, headers, connection["id"])["next_followup_at"]) == _at(soon)
 
     # The day before is still older: the follow-up stays.
-    log["followup_reminder_date"] = (datetime.now(UTC) + timedelta(days=40)).isoformat()
-    _log(client, auth_headers, connection["id"], (same_day - timedelta(days=1)).astimezone(UTC), **log)
-    assert _at(_get(client, auth_headers, connection["id"])["next_followup_at"]) == _at(soon)
+    later = (datetime.now(UTC) + timedelta(days=40)).isoformat()
+    day_before = (same_day - timedelta(days=1)).astimezone(UTC)
+    _log(client, headers, connection["id"], day_before, followup_reminder_date=later)
+    assert _at(_get(client, headers, connection["id"])["next_followup_at"]) == _at(soon)
 
 
-def test_utc_offset_must_be_a_real_one(client, auth_headers):
-    connection = _create(client, auth_headers, status="connected")
-    assert _log(client, auth_headers, connection["id"], utc_offset_minutes=841).status_code == 422
+def _zone_on_another_day() -> str:
+    """A time zone where it isn't the UTC date right now, whatever the time."""
+    return "Etc/GMT+12" if datetime.now(UTC).hour < 12 else "Pacific/Kiritimati"
+
+
+@pytest.mark.parametrize("how", ["create", "create_with_interaction", "update", "log"])
+def test_connected_now_is_today_in_the_users_time_zone(client, auth_headers, how):
+    zone = _zone_on_another_day()
+    headers = {**auth_headers, "X-Time-Zone": zone}
+    if how == "create":
+        connection = _create(client, headers, status="connected")
+    elif how == "create_with_interaction":
+        connection = _create(client, headers, status="connected", first_interaction={"interaction_type": "call"})
+    else:
+        connection = _create(client, headers, status="pending")
+        if how == "update":
+            client.put(f"/connections/{connection['id']}", headers=headers, json={"status": "connected"})
+        else:
+            _log(client, headers, connection["id"])
+    today = datetime.now(ZoneInfo(zone)).date()
+    assert today != datetime.now(UTC).date()
+    assert _get(client, headers, connection["id"])["connected_on"] == today.isoformat()
+
+
+@pytest.mark.parametrize("zone", ["America/Los_Angeles", "Pacific/Auckland"])
+def test_connected_date_stays_on_that_day_in_the_history(client, auth_headers, zone):
+    headers = {**auth_headers, "X-Time-Zone": zone}
+    connection = _create(client, headers, status="connected", connected_on="2026-01-05")
+    entry = client.get(f"/connections/{connection['id']}/interactions", headers=headers).json()[0]
+    assert _at(entry["interaction_date"]).astimezone(ZoneInfo(zone)).date() == date(2026, 1, 5)
+
+
+@pytest.mark.parametrize("zone", ["Not/AZone", "../../etc/passwd", "America", ""])
+def test_unknown_time_zone_falls_back_to_utc(client, auth_headers, zone):
+    connection = _create(client, {**auth_headers, "X-Time-Zone": zone}, status="connected", connected_on="2026-01-05")
+    entry = client.get(f"/connections/{connection['id']}/interactions", headers=auth_headers).json()[0]
+    assert _at(entry["interaction_date"]) == datetime(2026, 1, 5, 12, tzinfo=UTC)
 
 
 def test_older_interaction_still_connects_and_moves_connected_on(client, auth_headers):

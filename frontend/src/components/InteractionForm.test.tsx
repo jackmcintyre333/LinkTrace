@@ -69,7 +69,6 @@ describe("InteractionForm when", () => {
     const sent = onSubmit.mock.calls[0][0];
     expect(sent.interaction_date).toBe(new Date(2027, 0, 14, 12).toISOString());
     expect(sent.followup_reminder_date).toBe(nineAmIn(180));
-    expect(sent.utc_offset_minutes).toBe(0 - new Date(2027, 0, 14, 12).getTimezoneOffset());
   });
 
   it("sends now for today", async () => {

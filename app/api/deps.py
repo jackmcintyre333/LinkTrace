@@ -1,8 +1,10 @@
 from collections.abc import Generator
+from datetime import UTC, tzinfo
 from typing import Annotated
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -68,6 +70,18 @@ def get_current_user_id(user: CurrentUser) -> UUID:
 
 
 CurrentUserId = Annotated[UUID, Depends(get_current_user_id)]
+
+
+def get_user_tz(x_time_zone: Annotated[str | None, Header(max_length=64)] = None) -> tzinfo:
+    """The browser's time zone (an IANA name), so "today" and "the same day"
+    mean the user's. UTC when it's missing or unknown."""
+    try:
+        return ZoneInfo(x_time_zone) if x_time_zone else UTC
+    except (KeyError, ValueError, OSError):
+        return UTC
+
+
+UserTz = Annotated[tzinfo, Depends(get_user_tz)]
 
 
 READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})

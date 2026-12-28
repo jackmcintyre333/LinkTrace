@@ -55,6 +55,12 @@ describe("request plumbing", () => {
     expect(last().headers.Authorization).toBeUndefined();
   });
 
+  it("tells the server the user's time zone", async () => {
+    const last = capture(200, {});
+    await api.me();
+    expect(last().headers["X-Time-Zone"]).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  });
+
   it("setToken(null) signs out", async () => {
     setToken("tok");
     setToken(null);

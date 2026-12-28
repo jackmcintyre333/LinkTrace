@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from uuid import UUID
 
 from sqlalchemy import select
@@ -19,7 +19,7 @@ from app.services.interaction import (
     connected_marker_date,
     record_status_change,
 )
-from app.services.reminder import day_time, default_followup_date
+from app.services.reminder import day_time, default_followup_date, local_day
 
 
 def _normalize_url(url: str | None) -> str | None:
@@ -58,6 +58,7 @@ def create_connection(
     user_id: UUID,
     payload: ConnectionCreate,
     added_at: datetime | None = None,
+    user_tz: tzinfo = UTC,
 ) -> Connection:
     """Create a connection and its first history row.
 
@@ -91,13 +92,13 @@ def create_connection(
     elif added_at is None and payload.status == ConnectionStatus.CONNECTED and payload.connected_on:
         # Connected with no interaction: history and follow-up count from the
         # connected date the user gave.
-        added_at = day_time(payload.connected_on)
+        added_at = day_time(payload.connected_on, user_tz=user_tz)
     if "next_followup_at" in payload.model_fields_set:
         connection.next_followup_at = payload.next_followup_at  # None = no reminder
     elif payload.status == ConnectionStatus.CONNECTED:
         connection.next_followup_at = due_now_if_past(default_followup_date(added_at))
     if payload.status == ConnectionStatus.CONNECTED and connection.connected_on is None:
-        connection.connected_on = (added_at or datetime.now(UTC)).date()
+        connection.connected_on = local_day(added_at or datetime.now(UTC), user_tz)
     db.add(connection)
     db.flush()  # assigns connection.id for the history row
     if first is not None:
@@ -109,6 +110,7 @@ def create_connection(
             added_at,
             outreach_method=first.outreach_method,
             message=first.message,
+            user_tz=user_tz,
         )
     else:
         # First history entry: when this person entered the network, and as what.
@@ -122,6 +124,7 @@ def update_connection(
     db: Session,
     connection: Connection,
     payload: ConnectionUpdate,
+    user_tz: tzinfo = UTC,
 ) -> Connection:
     """Apply an edit. Raises RuleViolation (before changing anything) for a
     follow-up or first_interaction on someone who won't be connected."""
@@ -159,10 +162,14 @@ def update_connection(
     if becomes_connected and connection.next_followup_at is None and "next_followup_at" not in data:
         # An explicit null means no reminder.
         # Count from the interaction, else the connected date, else now.
-        anchor = (first.interaction_date if first else None) or connected_marker_date(connection) or datetime.now(UTC)
+        anchor = (
+            (first.interaction_date if first else None)
+            or connected_marker_date(connection, user_tz)
+            or datetime.now(UTC)
+        )
         connection.next_followup_at = due_now_if_past(default_followup_date(anchor))
     if becomes_connected and connection.connected_on is None:
-        connection.connected_on = datetime.now(UTC).date()
+        connection.connected_on = local_day(datetime.now(UTC), user_tz)
 
     if first is not None:
         # The interaction carries the status move; no separate status_change row.
@@ -174,9 +181,10 @@ def update_connection(
             first.interaction_date,
             outreach_method=first.outreach_method,
             message=first.message,
+            user_tz=user_tz,
         )
     elif new_status != previous_status:
-        when = connected_marker_date(connection) if new_status == connected else None
+        when = connected_marker_date(connection, user_tz) if new_status == connected else None
         record_status_change(db, connection, previous_status, new_status, when=when)
 
     db.commit()

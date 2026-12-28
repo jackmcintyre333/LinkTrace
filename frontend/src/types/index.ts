@@ -129,8 +129,6 @@ export interface InteractionCreate {
   followup_reminder_date?: string | null;
   set_connection_followup?: boolean;
   clear_followup?: boolean;
-  /** Minutes ahead of UTC, so the server compares calendar days the way the user sees them. */
-  utc_offset_minutes?: number;
 }
 
 /**

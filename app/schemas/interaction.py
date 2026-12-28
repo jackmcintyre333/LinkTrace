@@ -64,13 +64,6 @@ class InteractionCreate(BaseModel):
         default=False,
         description="When true, logs the contact but leaves the connection with no follow-up.",
     )
-    utc_offset_minutes: int = Field(
-        default=0,
-        ge=-14 * 60,
-        le=14 * 60,
-        description="The user's offset from UTC (New York in winter is -300), used to tell which "
-        "calendar day the interaction and the latest one fall on for them.",
-    )
 
     @model_validator(mode="after")
     def check_clear_followup(self) -> Self:

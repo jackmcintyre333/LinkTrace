@@ -61,6 +61,8 @@ async function request<T>(
   const headers: Record<string, string> = {
     // File uploads need the browser to set the multipart boundary itself.
     ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+    // The server works out "today" and "the same day" in the user's time zone.
+    "X-Time-Zone": Intl.DateTimeFormat().resolvedOptions().timeZone,
     ...(options.headers as Record<string, string>),
   };
 
