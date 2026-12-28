@@ -61,15 +61,17 @@ describe("RegisterPage", () => {
     expect(redirectTo).toHaveBeenCalledWith("https://checkout.stripe.test/s");
   });
 
-  it("says only that the trial can be cancelled anytime", () => {
+  it("says a card is required and the trial can be cancelled anytime", () => {
     renderPage();
+    expect(screen.getByText("14 days free, card required. Cancel anytime in two clicks.")).toBeInTheDocument();
     expect(screen.getByText("Cancel anytime")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/add a card|charged|\$4\.99\/mo/i);
   });
 
-  it("hides the cancel note when billing is off", () => {
+  it("hides the card and cancel notes when billing is off", () => {
     billingConfig = null;
     renderPage();
+    expect(document.body.textContent).not.toMatch(/card required/i);
     expect(screen.queryByText("Cancel anytime")).toBeNull();
   });
 
