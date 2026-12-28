@@ -60,6 +60,11 @@ export function whenIso(day: string, now = new Date()): string {
   return day === localDay(now) ? now.toISOString() : dayAt(day, 12).toISOString();
 }
 
+/** Minutes this browser's time zone is ahead of UTC at `iso` (New York in winter: -300). */
+export function utcOffsetMinutes(iso: string): number {
+  return 0 - new Date(iso).getTimezoneOffset();
+}
+
 /**
  * The day the reminder lands on, as YYYY-MM-DD; null for none, "" if no custom date yet.
  * Presets count from `anchor` (a Date, or a YYYY-MM-DD day such as the interaction date).

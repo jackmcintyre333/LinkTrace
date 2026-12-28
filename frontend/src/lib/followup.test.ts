@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NOW, nineAmIn } from "../test/fixtures";
-import { addMonths, followupDay, followupIsPast, followupIso, localDayFromToday, whenIso } from "./followup";
+import { addMonths, followupDay, followupIsPast, followupIso, localDayFromToday, utcOffsetMinutes, whenIso } from "./followup";
 
 describe("followupIso", () => {
   it.each([
@@ -65,5 +65,14 @@ describe("whenIso", () => {
   it("is now for today and noon local otherwise", () => {
     expect(whenIso("2027-01-15", NOW)).toBe(NOW.toISOString());
     expect(whenIso("2027-01-14", NOW)).toBe(new Date(2027, 0, 14, 12).toISOString());
+  });
+});
+
+describe("utcOffsetMinutes", () => {
+  it("turns a UTC time back into the local wall clock", () => {
+    const local = new Date(2027, 0, 14, 12);
+    const iso = local.toISOString();
+    const shifted = new Date(Date.parse(iso) + utcOffsetMinutes(iso) * 60_000);
+    expect(shifted.toISOString()).toBe("2027-01-14T12:00:00.000Z");
   });
 });

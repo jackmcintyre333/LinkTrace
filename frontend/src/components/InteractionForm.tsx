@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent, type Ref } from "react";
-import { DEFAULT_FOLLOWUP, followupIso, localDay, whenIso, type FollowupValue } from "../lib/followup";
+import { DEFAULT_FOLLOWUP, followupIso, localDay, utcOffsetMinutes, whenIso, type FollowupValue } from "../lib/followup";
 import { formatDay } from "../lib/utils";
 import type { Interaction, InteractionCreate, LoggableInteractionType } from "../types";
 import { FollowupPicker } from "./FollowupPicker";
@@ -155,6 +155,8 @@ export function InteractionForm({
       message: draft.message.trim() || null,
       interaction_date,
     };
+    // The server decides what counts as an older day, so tell it the user's time zone.
+    if (!editing) data.utc_offset_minutes = utcOffsetMinutes(interaction_date);
     if (!editing && older) {
       Object.assign(data, { direction: "outbound", set_connection_followup: true });
     } else if (!editing) {

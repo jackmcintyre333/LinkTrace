@@ -1,7 +1,7 @@
 """Backdating, editing and deleting interactions; follow-ups only for connected
 people; first interaction on becoming connected; import batch options."""
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 
@@ -538,6 +538,37 @@ def test_older_interaction_leaves_the_followup_alone(client, auth_headers):
     same_day = _days_ago(2).replace(hour=0, minute=0, second=0)
     _log(client, auth_headers, connection["id"], same_day, followup_reminder_date=soon)
     assert _at(_get(client, auth_headers, connection["id"])["next_followup_at"]) == _at(soon)
+
+
+@pytest.mark.parametrize(
+    ("offset", "latest_hour", "same_day_hour"),
+    [
+        (-300, 20, 12),  # New York: 8pm is already the next day in UTC
+        (780, 14, 12),  # Auckland: noon is still the previous day in UTC
+    ],
+)
+def test_same_day_is_judged_in_the_users_time_zone(client, auth_headers, offset, latest_hour, same_day_hour):
+    tz = timezone(timedelta(minutes=offset))
+    day = _days_ago(5).replace(tzinfo=tz, minute=0, second=0)
+    latest, same_day = day.replace(hour=latest_hour), day.replace(hour=same_day_hour)
+    assert latest.astimezone(UTC).date() != same_day.astimezone(UTC).date()
+    soon = (datetime.now(UTC) + timedelta(days=20)).isoformat()
+
+    connection = _create(client, auth_headers, status="connected")
+    _log(client, auth_headers, connection["id"], latest.astimezone(UTC))
+    log = {"followup_reminder_date": soon, "utc_offset_minutes": offset}
+    _log(client, auth_headers, connection["id"], same_day.astimezone(UTC), **log)
+    assert _at(_get(client, auth_headers, connection["id"])["next_followup_at"]) == _at(soon)
+
+    # The day before is still older: the follow-up stays.
+    log["followup_reminder_date"] = (datetime.now(UTC) + timedelta(days=40)).isoformat()
+    _log(client, auth_headers, connection["id"], (same_day - timedelta(days=1)).astimezone(UTC), **log)
+    assert _at(_get(client, auth_headers, connection["id"])["next_followup_at"]) == _at(soon)
+
+
+def test_utc_offset_must_be_a_real_one(client, auth_headers):
+    connection = _create(client, auth_headers, status="connected")
+    assert _log(client, auth_headers, connection["id"], utc_offset_minutes=841).status_code == 422
 
 
 def test_older_interaction_still_connects_and_moves_connected_on(client, auth_headers):

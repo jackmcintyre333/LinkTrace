@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -135,9 +135,11 @@ def create_interaction(
     interaction_date = _utc(payload.interaction_date or datetime.now(UTC))
     followup = payload.followup_reminder_date
     # An interaction from a day before the latest one leaves the follow-up
-    # alone, whatever the payload asks; it may still connect the person.
+    # alone, whatever the payload asks; it may still connect the person. Days
+    # are the user's: 8pm in New York is already tomorrow in UTC.
+    user_tz = timezone(timedelta(minutes=payload.utc_offset_minutes))
     last = connection.last_contacted_at
-    older = last is not None and interaction_date.date() < _utc(last).date()
+    older = last is not None and interaction_date.astimezone(user_tz).date() < _utc(last).astimezone(user_tz).date()
 
     status_from = status_to = None
     if payload.set_connection_followup:
