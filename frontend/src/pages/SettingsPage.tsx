@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { BillingCard } from "../components/BillingCard";
+import { PasswordCard } from "../components/PasswordCard";
 import { Icon } from "../components/Icon";
 import { Alert, Avatar, PageHeader } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
@@ -145,6 +146,8 @@ export function SettingsPage() {
           </div>
         )}
       </section>
+
+      {user && <PasswordCard hasPassword={user.has_password} />}
 
       {billingEnabled && user && user.subscription_status !== null && <BillingCard user={user} />}
 

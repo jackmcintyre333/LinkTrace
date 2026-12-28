@@ -58,6 +58,7 @@ export function makeUser(overrides: Partial<User> = {}): User {
     current_period_end: null,
     cancel_at_period_end: false,
     is_founding_member: false,
+    has_password: true,
     ...overrides,
   };
 }

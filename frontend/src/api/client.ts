@@ -41,44 +41,36 @@ class SubscriptionRequiredError extends ApiError {
   }
 }
 
-function getToken(): string | null {
-  return localStorage.getItem("linktrace_token");
+/**
+ * The session is an HttpOnly cookie the API sets at sign-in, so page scripts
+ * (and any XSS) can't read it. Older builds kept the token in localStorage;
+ * this removes that leftover copy.
+ */
+export function forgetLegacyToken(): void {
+  localStorage.removeItem("linktrace_token");
 }
 
-export function setToken(token: string | null): void {
-  if (token) {
-    localStorage.setItem("linktrace_token", token);
-  } else {
-    localStorage.removeItem("linktrace_token");
-  }
-}
+/** Sent with every call: the session cookie, plus the header the API wants on cookie-authenticated writes (CSRF). */
+const SESSION: Pick<RequestInit, "credentials"> = { credentials: "include" };
+const CSRF_HEADER = { "X-Requested-With": "fetch" };
 
 /** The server works out calendar days ("today", "the same day") in the user's time zone. */
 function timeZoneHeader(): Record<string, string> {
   return { "X-Time-Zone": Intl.DateTimeFormat().resolvedOptions().timeZone };
 }
 
-async function request<T>(
-  path: string,
-  options: RequestInit = {},
-  auth = true,
-): Promise<T> {
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     // File uploads need the browser to set the multipart boundary itself.
     ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
     ...timeZoneHeader(),
+    ...CSRF_HEADER,
     ...(options.headers as Record<string, string>),
   };
 
-  if (auth) {
-    const token = getToken();
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-  }
-
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
+    ...SESSION,
     headers,
   });
 
@@ -118,21 +110,21 @@ export const api = {
     request<User>("/auth/register", {
       method: "POST",
       body: JSON.stringify(data),
-    }, false),
+    }),
 
   login: (email: string, password: string) =>
     request<TokenResponse>("/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
-    }, false),
+    }),
 
   loginWithGoogle: (credential: string) =>
     request<GoogleTokenResponse>("/auth/google", {
       method: "POST",
       body: JSON.stringify({ credential }),
-    }, false),
+    }),
 
-  authConfig: () => request<AuthConfig>("/auth/config", {}, false),
+  authConfig: () => request<AuthConfig>("/auth/config", {}),
 
   // Revokes this user's tokens on the server; clearing localStorage alone
   // would leave a copied token valid until it expires.
@@ -140,7 +132,26 @@ export const api = {
 
   me: () => request<User>("/auth/me"),
 
-  billingConfig: () => request<BillingConfig>("/billing/config", {}, false),
+  forgotPassword: (email: string) =>
+    request<{ detail: string }>("/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+
+  resetPassword: (token: string, new_password: string) =>
+    request<void>("/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ token, new_password }),
+    }),
+
+  // Signs out every other session; the API sets a fresh cookie for this one.
+  changePassword: (current_password: string, new_password: string) =>
+    request<TokenResponse>("/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ current_password, new_password }),
+    }),
+
+  billingConfig: () => request<BillingConfig>("/billing/config", {}),
 
   startCheckout: () => request<{ url: string }>("/billing/checkout", { method: "POST" }),
 
@@ -229,20 +240,20 @@ export const api = {
     request<NotificationSettings>("/notifications/email/confirm", {
       method: "POST",
       body: JSON.stringify({ token }),
-    }, false),
+    }),
 
   unsubscribeEmailRemindersByLink: (token: string) =>
     request<void>("/notifications/email/unsubscribe-link", {
       method: "POST",
       body: JSON.stringify({ token }),
-    }, false),
+    }),
 };
 
 /** Save everything the user added as a CSV file (works after a subscription ends). */
 export async function downloadExport(): Promise<void> {
-  const token = getToken();
   const response = await fetch(`${API_BASE}/connections/export.csv`, {
-    headers: { ...timeZoneHeader(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    ...SESSION,
+    headers: { ...timeZoneHeader(), ...CSRF_HEADER },
   });
   if (!response.ok) {
     throw new ApiError(response.status, "Couldn't download your data. Please try again.");

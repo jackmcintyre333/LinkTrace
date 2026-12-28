@@ -6,7 +6,8 @@ from uuid import UUID
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from pydantic_core import PydanticCustomError
 
-# Checked on sign-up only, so accounts made under the old rule still sign in.
+# Checked whenever a password is set (sign-up, reset, change), never at
+# login, so accounts made under the old rule still sign in.
 # The frontend shows the same list (frontend/src/lib/passwordRules.ts).
 PASSWORD_RULES: list[tuple[str, str]] = [
     (r"[A-Z]", "an uppercase letter"),
@@ -35,6 +36,34 @@ class UserRegister(BaseModel):
     @classmethod
     def _strong_password(cls, password: str) -> str:
         return check_password_strength(password)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=2048)
+    new_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def _strong_password(cls, password: str) -> str:
+        return check_password_strength(password)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def _strong_password(cls, password: str) -> str:
+        return check_password_strength(password)
+
+
+class MessageResponse(BaseModel):
+    detail: str
 
 
 class UserLogin(BaseModel):
@@ -73,6 +102,8 @@ class UserResponse(BaseModel):
     current_period_end: datetime | None = None
     cancel_at_period_end: bool = False
     is_founding_member: bool = False
+    # False for Google-only accounts, which have no password to change.
+    has_password: bool = True
 
     model_config = {"from_attributes": True}
 

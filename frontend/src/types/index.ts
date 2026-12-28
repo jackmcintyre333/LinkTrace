@@ -33,6 +33,8 @@ export interface User {
   current_period_end: string | null;
   cancel_at_period_end: boolean;
   is_founding_member: boolean;
+  /** False for Google-only accounts, which have no password to change. */
+  has_password: boolean;
 }
 
 /** GET /billing/config: public, so the front page can show the founding count. */

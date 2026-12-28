@@ -132,3 +132,58 @@ def render_reminder_email(user: User, connection: Connection, unsubscribe_token:
         + f'<p style="font-size:12px;color:#666"><a href="{escape(unsubscribe_url)}">Stop reminder emails</a></p>'
     )
     return EmailMessage(subject=f"Time to follow up with {person}", html=html, text=text)
+
+
+def render_password_reset_email(user: User, token: str) -> EmailMessage:
+    url = _link(f"/reset-password?token={token}")
+    name = user.first_name or "there"
+    minutes = settings.password_reset_token_minutes
+    text = (
+        f"Hi {name},\n\n"
+        f"Someone asked to reset the password for your LinkTrace account. Set a new one here:\n\n{url}\n\n"
+        f"This link expires in {minutes} minutes and works once. "
+        "If you didn't ask for this, ignore this email: your password stays the same."
+    )
+    html = (
+        f"<p>Hi {escape(name)},</p>"
+        "<p>Someone asked to reset the password for your LinkTrace account.</p>"
+        f'<p><a href="{escape(url)}">Set a new password</a></p>'
+        f"<p>This link expires in {minutes} minutes and works once. "
+        "If you didn't ask for this, ignore this email: your password stays the same.</p>"
+    )
+    return EmailMessage(subject="Reset your LinkTrace password", html=html, text=text)
+
+
+def render_google_account_email(user: User) -> EmailMessage:
+    url = _link("/login")
+    name = user.first_name or "there"
+    text = (
+        f"Hi {name},\n\n"
+        "Someone asked to reset the password for your LinkTrace account, but you sign in "
+        f'with Google, so there is no password to reset. Use "Sign in with Google" here:\n\n{url}\n\n'
+        "If you didn't ask for this, you can ignore this email."
+    )
+    html = (
+        f"<p>Hi {escape(name)},</p>"
+        "<p>Someone asked to reset the password for your LinkTrace account, but you sign in "
+        "with Google, so there is no password to reset.</p>"
+        f'<p><a href="{escape(url)}">Sign in with Google</a></p>'
+        "<p>If you didn't ask for this, you can ignore this email.</p>"
+    )
+    return EmailMessage(subject="Signing in to LinkTrace", html=html, text=text)
+
+
+def render_password_changed_email(user: User) -> EmailMessage:
+    url = _link("/forgot-password")
+    name = user.first_name or "there"
+    text = (
+        f"Hi {name},\n\n"
+        "The password for your LinkTrace account was just changed, and every device was signed out.\n\n"
+        f"If this wasn't you, reset your password now: {url}"
+    )
+    html = (
+        f"<p>Hi {escape(name)},</p>"
+        "<p>The password for your LinkTrace account was just changed, and every device was signed out.</p>"
+        f'<p>If this wasn\'t you, <a href="{escape(url)}">reset your password now</a>.</p>'
+    )
+    return EmailMessage(subject="Your LinkTrace password was changed", html=html, text=text)

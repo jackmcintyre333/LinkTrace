@@ -7,6 +7,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/linktrace"
     secret_key: str = "change-me-in-production-use-openssl-rand-hex-32"
     access_token_expire_minutes: int = 60 * 24 * 7
+    # Send the session cookie over HTTPS only. Browsers treat http://localhost
+    # as secure, but Safari doesn't: set False for plain-HTTP local dev there.
+    session_cookie_secure: bool = True
     # OAuth client ID from Google Cloud Console (a "Web application" client).
     # Without it, "Sign in with Google" is hidden and /auth/google refuses.
     google_client_id: str | None = None
@@ -20,6 +23,7 @@ class Settings(BaseSettings):
     email_from: str = "LinkTrace <onboarding@resend.dev>"
     app_base_url: str = "http://localhost:5173"
     email_confirm_token_hours: int = 48
+    password_reset_token_minutes: int = 30
     reminder_worker_interval_seconds: int = 900
     reminder_max_attempts: int = 5
     # Reminder emails one user can get per rolling 24 hours. Extra due

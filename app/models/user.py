@@ -46,6 +46,10 @@ class User(Base, TimestampMixin):
     # True while the subscription is on the founding price ($4.99/mo for life).
     is_founding_member: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
 
+    @property
+    def has_password(self) -> bool:
+        return self.password_hash is not None
+
     # passive_deletes hands child cleanup to the database's ON DELETE CASCADE.
     # Without it, deleting a user makes SQLAlchemy first UPDATE every child row
     # to user_id = NULL, which violates NOT NULL and the append-only trigger.

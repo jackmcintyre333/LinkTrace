@@ -15,6 +15,9 @@ vi.mock("../context/AuthContext", () => ({ useAuth: () => auth }));
 let tour: { startTour: () => void } | null = null;
 vi.mock("../onboarding/OnboardingContext", () => ({ useOnboarding: () => tour }));
 vi.mock("../components/BillingCard", () => ({ BillingCard: () => <p>Billing card</p> }));
+vi.mock("../components/PasswordCard", () => ({
+  PasswordCard: ({ hasPassword }: { hasPassword: boolean }) => <p>Password card {String(hasPassword)}</p>,
+}));
 
 const settings = (enabled: boolean, confirmed: boolean): NotificationSettings => ({
   email: "ada@example.com",
@@ -131,5 +134,11 @@ describe("SettingsPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Replay welcome tour" }));
     expect(startTour).toHaveBeenCalled();
     expect(await screen.findByText("Today page")).toBeInTheDocument();
+  });
+
+  it("shows the password card for the signed-in user", async () => {
+    auth.user = makeUser({ has_password: false });
+    renderPage();
+    expect(await screen.findByText("Password card false")).toBeInTheDocument();
   });
 });

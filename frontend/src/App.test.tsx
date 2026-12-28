@@ -35,7 +35,6 @@ function renderApp(path = "/") {
 
 describe("trial gate", () => {
   beforeEach(() => {
-    localStorage.setItem("linktrace_token", "t");
     vi.mocked(api.billingConfig).mockResolvedValue({
       enabled: true,
       founding_limit: 1000,
@@ -153,6 +152,15 @@ describe("routing", () => {
     unmount();
     renderApp("/notifications/unsubscribe");
     expect(await screen.findByText(/This unsubscribe link is invalid/)).toBeInTheDocument();
+  });
+
+  it("serves the password pages", async () => {
+    signedOut();
+    const { unmount } = renderApp("/forgot-password");
+    expect(await screen.findByRole("heading", { name: "Reset your password" })).toBeInTheDocument();
+    unmount();
+    renderApp("/reset-password?token=t");
+    expect(await screen.findByRole("heading", { name: "Set a new password" })).toBeInTheDocument();
   });
 
   it("sends unknown paths home", async () => {
