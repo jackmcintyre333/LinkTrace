@@ -194,7 +194,7 @@ function Features() {
       <Feature
         eyebrow="Timeline"
         title="Every conversation, in order."
-        body="Each person has a timeline of what happened and when, including how they went from a cold message to a real connection. History is append-only, so it stays an honest record."
+        body="Each person has a timeline of what happened and when, including how they went from a cold message to a real connection. Got a detail wrong? Edit it any time."
         preview={<TimelinePreview />}
       />
       <Feature
@@ -380,8 +380,8 @@ const PRINCIPLES: { icon: IconName; title: string; body: string }[] = [
   },
   {
     icon: "check",
-    title: "An honest history",
-    body: "Timeline entries can't be quietly edited later. Add a new note instead, and the record stays true.",
+    title: "The whole story",
+    body: "See how you met, what you talked about and when you connected. Status changes are added to the timeline for you.",
   },
   {
     icon: "bell",

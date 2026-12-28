@@ -99,7 +99,7 @@ export function DashboardPage() {
         </EmptyState>
       ) : (
         <div className="grid gap-10 lg:grid-cols-[1fr_17rem] lg:gap-12">
-          <div className="space-y-10">
+          <div className="min-w-0 space-y-10">
             <section aria-labelledby="due-heading">
               <SectionHeading id="due-heading" count={reminders.length}>
                 Reach out
@@ -155,7 +155,7 @@ export function DashboardPage() {
             )}
           </div>
 
-          <aside className="space-y-10">
+          <aside className="min-w-0 space-y-10">
             <NetworkShape connections={connections} />
 
             <section aria-labelledby="recent-heading">
