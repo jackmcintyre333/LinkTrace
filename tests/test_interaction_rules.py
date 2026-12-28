@@ -533,8 +533,10 @@ def test_older_interaction_leaves_the_followup_alone(client, auth_headers):
         assert entry["followup_reminder_date"] is None
         assert _get(client, auth_headers, connection["id"])["next_followup_at"] == followup
 
-    # Same day as the latest one is not older: it reschedules.
-    _log(client, auth_headers, connection["id"], _days_ago(2) - timedelta(hours=1), followup_reminder_date=soon)
+    # Same day as the latest one is not older: it reschedules. Midnight, not an
+    # hour earlier, which is the day before when this runs just after 00:00 UTC.
+    same_day = _days_ago(2).replace(hour=0, minute=0, second=0)
+    _log(client, auth_headers, connection["id"], same_day, followup_reminder_date=soon)
     assert _at(_get(client, auth_headers, connection["id"])["next_followup_at"]) == _at(soon)
 
 
