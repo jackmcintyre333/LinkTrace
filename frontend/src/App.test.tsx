@@ -155,6 +155,15 @@ describe("routing", () => {
     expect(await screen.findByText(/This unsubscribe link is invalid/)).toBeInTheDocument();
   });
 
+  it("serves the password pages", async () => {
+    signedOut();
+    const { unmount } = renderApp("/forgot-password");
+    expect(await screen.findByRole("heading", { name: "Reset your password" })).toBeInTheDocument();
+    unmount();
+    renderApp("/reset-password?token=t");
+    expect(await screen.findByRole("heading", { name: "Set a new password" })).toBeInTheDocument();
+  });
+
   it("sends unknown paths home", async () => {
     vi.mocked(api.me).mockResolvedValue(makeUser());
     renderApp("/nowhere");

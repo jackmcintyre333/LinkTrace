@@ -8,9 +8,9 @@ const login = vi.fn();
 vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ login }) }));
 vi.mock("../components/GoogleSignInButton", () => ({ GoogleSignInButton: () => null }));
 
-function renderPage() {
+function renderPage(state?: unknown) {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[{ pathname: "/login", state }]}>
       <LoginPage />
     </MemoryRouter>,
   );
@@ -52,5 +52,16 @@ describe("LoginPage", () => {
   it("links to sign-up", () => {
     renderPage();
     expect(screen.getByRole("link", { name: "Create an account" })).toHaveAttribute("href", "/register");
+  });
+
+  it("links to forgot password", () => {
+    renderPage();
+    expect(screen.getByRole("link", { name: "Forgot password?" })).toHaveAttribute("href", "/forgot-password");
+    expect(screen.queryByText(/Password updated/)).toBeNull();
+  });
+
+  it("confirms a password reset", () => {
+    renderPage({ passwordReset: true });
+    expect(screen.getByText("Password updated. Sign in with your new password.")).toBeInTheDocument();
   });
 });

@@ -140,6 +140,25 @@ export const api = {
 
   me: () => request<User>("/auth/me"),
 
+  forgotPassword: (email: string) =>
+    request<{ detail: string }>("/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }, false),
+
+  resetPassword: (token: string, new_password: string) =>
+    request<void>("/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ token, new_password }),
+    }, false),
+
+  // Signs out every other session; the returned token keeps this one signed in.
+  changePassword: (current_password: string, new_password: string) =>
+    request<TokenResponse>("/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ current_password, new_password }),
+    }),
+
   billingConfig: () => request<BillingConfig>("/billing/config", {}, false),
 
   startCheckout: () => request<{ url: string }>("/billing/checkout", { method: "POST" }),
