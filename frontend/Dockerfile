@@ -24,7 +24,7 @@ RUN npm run build
 # No HEALTHCHECK: there is no wget/curl to run one with. Kubernetes uses its
 # own HTTP probes (k8s/base/frontend.yaml) and nothing waits on this
 # container's health in docker compose.
-FROM cgr.dev/chainguard/nginx:latest@sha256:13fd3ad1723f630cf26fa617f87a690cd0e89d097b7bdf035dc3501d48c0906b AS production
+FROM cgr.dev/chainguard/nginx:latest@sha256:97b5c79c72a8c954fae7fd2b02579cd6717d6a0e26550a7fa623cc0127c87d39 AS production
 
 COPY nginx.conf /etc/nginx/conf.d/nginx.default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
