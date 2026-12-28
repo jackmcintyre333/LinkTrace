@@ -1,24 +1,35 @@
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 
 from app import analytics
 from app.api.deps import CurrentUser, DbSession
-from app.api.rate_limit import limit_google, limit_login, limit_register
+from app.api.rate_limit import (
+    limit_change_password,
+    limit_forgot_password,
+    limit_google,
+    limit_login,
+    limit_register,
+)
 from app.auth.google import verify_google_id_token
 from app.auth.jwt import create_access_token
 from app.config import settings
 from app.schemas.auth import (
     AuthConfig,
+    ChangePasswordRequest,
+    ForgotPasswordRequest,
     GoogleLogin,
     GoogleTokenResponse,
+    MessageResponse,
     OnboardingUpdate,
+    ResetPasswordRequest,
     TokenResponse,
     UserLogin,
     UserRegister,
     UserResponse,
 )
+from app.services import password as password_service
 from app.services import user as user_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -90,6 +101,57 @@ def logout(current_user: CurrentUser, db: DbSession) -> None:
     """End every session of this user: tokens issued before now stop working."""
     current_user.token_version += 1
     db.commit()
+
+
+FORGOT_PASSWORD_REPLY = "If an account exists for that email, we've sent a link to reset the password."
+
+
+@router.post(
+    "/forgot-password",
+    response_model=MessageResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(limit_forgot_password)],
+)
+def forgot_password(payload: ForgotPasswordRequest, db: DbSession, background: BackgroundTasks) -> MessageResponse:
+    """Email a reset link. The reply is the same whether or not the account exists."""
+    email = password_service.forgot_password_email(db, payload.email)
+    if email is not None:
+        # Sent after the response, so its latency can't reveal which emails have accounts.
+        background.add_task(password_service.deliver, *email)
+        analytics.emit("password_reset_requested")
+    return MessageResponse(detail=FORGOT_PASSWORD_REPLY)
+
+
+@router.post("/reset-password", status_code=status.HTTP_204_NO_CONTENT)
+def reset_password(payload: ResetPasswordRequest, db: DbSession, background: BackgroundTasks) -> None:
+    """Set a new password from an emailed link, then sign out every session."""
+    user = password_service.user_for_reset_token(db, payload.token)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This reset link is invalid or has expired. Request a new one.",
+        )
+    password_service.set_password(db, user, payload.new_password)
+    background.add_task(password_service.deliver, *password_service.changed_email(user))
+    analytics.emit("password_reset_completed", user_id=user.id)
+
+
+@router.post("/change-password", response_model=TokenResponse, dependencies=[Depends(limit_change_password)])
+def change_password(
+    payload: ChangePasswordRequest, current_user: CurrentUser, db: DbSession, background: BackgroundTasks
+) -> TokenResponse:
+    """Change the password, sign out other sessions, and return a new token for this one."""
+    if current_user.password_hash is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You sign in with Google, so there's no password to change.",
+        )
+    if not password_service.check_current_password(current_user, payload.current_password):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
+    password_service.set_password(db, current_user, payload.new_password)
+    background.add_task(password_service.deliver, *password_service.changed_email(current_user))
+    analytics.emit("password_changed", user_id=current_user.id)
+    return TokenResponse(access_token=create_access_token(current_user.id, current_user.token_version))
 
 
 @router.get("/me", response_model=UserResponse)

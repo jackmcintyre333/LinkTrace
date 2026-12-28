@@ -16,7 +16,7 @@ from fastapi import HTTPException, Request, status
 
 from app.api.deps import CurrentUserId, RedisDep
 from app.db.redis_client import OptionalRedis
-from app.schemas.auth import UserLogin
+from app.schemas.auth import ForgotPasswordRequest, UserLogin
 
 
 @dataclass(frozen=True)
@@ -40,6 +40,12 @@ ENRICH_PER_IP = Limit("enrich-ip", 60, 60 * 60)
 ENRICH_TOTAL = Limit("enrich-total", 1000, 60 * 60)
 # Account creation from one client (also slows probing which emails exist).
 REGISTER_PER_IP = Limit("register-ip", 10, 60 * 60)
+# Each forgot-password call can send an email: cap mail-bombing one inbox
+# and one client spraying many addresses.
+FORGOT_PASSWORD_PER_EMAIL = Limit("forgot-email", 3, 60 * 60)
+FORGOT_PASSWORD_PER_IP = Limit("forgot-ip", 10, 60 * 60)
+# Guessing the current password with a stolen session.
+CHANGE_PASSWORD_PER_USER = Limit("change-password-user", 5, 15 * 60)
 # Each subscribe call can send a confirmation email.
 SUBSCRIBE_PER_USER = Limit("subscribe-user", 3, 60 * 60)
 
@@ -91,6 +97,15 @@ async def limit_google(request: Request, redis: RedisDep) -> None:
 
 async def limit_register(request: Request, redis: RedisDep) -> None:
     await check(redis, REGISTER_PER_IP, client_ip(request))
+
+
+async def limit_forgot_password(payload: ForgotPasswordRequest, request: Request, redis: RedisDep) -> None:
+    await check(redis, FORGOT_PASSWORD_PER_IP, client_ip(request))
+    await check(redis, FORGOT_PASSWORD_PER_EMAIL, payload.email.strip().lower())
+
+
+async def limit_change_password(user_id: CurrentUserId, redis: RedisDep) -> None:
+    await check(redis, CHANGE_PASSWORD_PER_USER, str(user_id))
 
 
 async def limit_subscribe(user_id: CurrentUserId, redis: RedisDep) -> None:

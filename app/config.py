@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     email_from: str = "LinkTrace <onboarding@resend.dev>"
     app_base_url: str = "http://localhost:5173"
     email_confirm_token_hours: int = 48
+    password_reset_token_minutes: int = 30
     reminder_worker_interval_seconds: int = 900
     reminder_max_attempts: int = 5
     # Reminder emails one user can get per rolling 24 hours. Extra due
