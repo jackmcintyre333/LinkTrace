@@ -2,7 +2,9 @@
 
 import csv
 import io
+from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy import select
 
 from app.api import deps
@@ -113,3 +115,27 @@ def test_export_includes_timeline(client, auth_headers):
     timeline = row[-1]
     assert "2026-03-04" in timeline
     assert "Talked about engines" in timeline
+
+
+@pytest.mark.parametrize(
+    ("zone", "day_shift"),
+    [(None, 0), ("America/New_York", -1), ("Pacific/Kiritimati", 0)],
+)
+def test_export_dates_are_the_users_days(client, auth_headers, zone, day_shift):
+    # 1am UTC is still the evening before in New York.
+    called = (datetime.now(UTC) - timedelta(days=30)).replace(hour=1)
+    followup = called + timedelta(days=90)
+    headers = {**auth_headers, "X-Time-Zone": zone} if zone else auth_headers
+    _add(
+        client,
+        headers,
+        first_name="Ada",
+        status="connected",
+        next_followup_at=followup.isoformat(),
+        first_interaction={"interaction_type": "call", "interaction_date": called.isoformat()},
+    )
+    header, row = _rows(client.get("/connections/export.csv", headers=headers))
+    called_day, followup_day = (str(d.date() + timedelta(days=day_shift)) for d in (called, followup))
+    assert row[header.index("Timeline")].startswith(f"{called_day} call")
+    assert row[header.index("Date connected")] == called_day
+    assert row[header.index("Next follow-up")] == followup_day

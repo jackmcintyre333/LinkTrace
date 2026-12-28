@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.exc import IntegrityError
 
 from app import analytics
-from app.api.deps import CurrentUserId, DbSession, RedisDep, require_write_access
+from app.api.deps import CurrentUserId, DbSession, RedisDep, UserTz, require_write_access
 from app.api.rate_limit import limit_enrich
 from app.models.enums import ConnectionStatus
 from app.schemas.connection import (
@@ -25,10 +25,10 @@ router = APIRouter(prefix="/connections", tags=["connections"], dependencies=[De
 
 
 @router.get("/export.csv")
-def export_connections(db: DbSession, user_id: CurrentUserId) -> Response:
+def export_connections(db: DbSession, user_id: CurrentUserId, user_tz: UserTz) -> Response:
     """Download everything you added. Works even after a subscription ends."""
     return Response(
-        content=export_csv(db, user_id),
+        content=export_csv(db, user_id, user_tz),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="linktrace-people.csv"'},
     )
@@ -74,11 +74,12 @@ def create_connection(
     payload: ConnectionCreate,
     db: DbSession,
     user_id: CurrentUserId,
+    user_tz: UserTz,
 ) -> ConnectionResponse:
     if payload.status == ConnectionStatus.UNKNOWN:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=UNKNOWN_STATUS_DETAIL)
     try:
-        connection = connection_service.create_connection(db, user_id, payload)
+        connection = connection_service.create_connection(db, user_id, payload, user_tz=user_tz)
     except IntegrityError as exc:
         db.rollback()
         raise _conflict(exc) from exc
@@ -110,6 +111,7 @@ def update_connection(
     payload: ConnectionUpdate,
     db: DbSession,
     user_id: CurrentUserId,
+    user_tz: UserTz,
 ) -> ConnectionResponse:
     connection = connection_service.get_connection(db, user_id, connection_id)
     if connection is None:
@@ -119,7 +121,7 @@ def update_connection(
     if payload.status == ConnectionStatus.UNKNOWN and connection.status != ConnectionStatus.UNKNOWN.value:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=UNKNOWN_STATUS_DETAIL)
     try:
-        updated = connection_service.update_connection(db, connection, payload)
+        updated = connection_service.update_connection(db, connection, payload, user_tz)
     except interaction_service.RuleViolation as exc:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
@@ -151,11 +153,12 @@ def create_interaction(
     payload: InteractionCreate,
     db: DbSession,
     user_id: CurrentUserId,
+    user_tz: UserTz,
 ) -> InteractionResponse:
     connection = connection_service.get_connection(db, user_id, connection_id)
     if connection is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found")
-    interaction = interaction_service.create_interaction(db, user_id, connection, payload)
+    interaction = interaction_service.create_interaction(db, user_id, connection, payload, user_tz)
     analytics.emit("interaction_logged", user_id=user_id, interaction_type=payload.interaction_type)
     return InteractionResponse.model_validate(interaction)
 
@@ -190,10 +193,11 @@ def update_interaction(
     payload: InteractionUpdate,
     db: DbSession,
     user_id: CurrentUserId,
+    user_tz: UserTz,
 ) -> InteractionResponse:
     connection, interaction = _get_interaction_or_404(db, user_id, connection_id, interaction_id)
     try:
-        updated = interaction_service.update_interaction(db, connection, interaction, payload)
+        updated = interaction_service.update_interaction(db, connection, interaction, payload, user_tz)
     except interaction_service.RuleViolation as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return InteractionResponse.model_validate(updated)
@@ -205,9 +209,10 @@ def delete_interaction(
     interaction_id: UUID,
     db: DbSession,
     user_id: CurrentUserId,
+    user_tz: UserTz,
 ) -> None:
     connection, interaction = _get_interaction_or_404(db, user_id, connection_id, interaction_id)
     try:
-        interaction_service.delete_interaction(db, connection, interaction)
+        interaction_service.delete_interaction(db, connection, interaction, user_tz)
     except interaction_service.RuleViolation as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc

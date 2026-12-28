@@ -11,7 +11,7 @@ import io
 import re
 import zipfile
 from collections.abc import Callable, Iterable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, tzinfo
 from uuid import UUID
 
 from email_validator import EmailNotValidError, validate_email
@@ -609,6 +609,7 @@ def _payload_for(
     interaction_type: InteractionType,
     followup_months: int | None,
     now: datetime,
+    user_tz: tzinfo,
 ) -> tuple[ConnectionCreate, datetime]:
     """Build the connection to create and the date its history starts at.
 
@@ -620,7 +621,7 @@ def _payload_for(
     if row.status != ConnectionStatus.CONNECTED:
         # Not connected: the default date doesn't apply; they were added now.
         return ConnectionCreate(**fields), now
-    when = day_time(row.connected_at or default_date, now)
+    when = day_time(row.connected_at or default_date, now, user_tz)
     payload = ConnectionCreate(
         **fields,
         next_followup_at=add_months(when, followup_months) if followup_months else None,
@@ -640,6 +641,7 @@ def commit_import(
     default_date: date,
     interaction_type: InteractionType = InteractionType.LINKEDIN,
     followup_months: int | None = 6,
+    user_tz: tzinfo = UTC,
 ) -> ImportCommitResponse:
     seen = _existing_keys(db, user_id)
     now = datetime.now(UTC)
@@ -657,8 +659,8 @@ def commit_import(
             continue
 
         try:
-            payload, when = _payload_for(row, default_date, interaction_type, followup_months, now)
-            connection = create_connection(db, user_id, payload, added_at=when)
+            payload, when = _payload_for(row, default_date, interaction_type, followup_months, now, user_tz)
+            connection = create_connection(db, user_id, payload, added_at=when, user_tz=user_tz)
         except ValidationError as exc:
             message = "; ".join(e["msg"] for e in exc.errors())
             results.append(ImportRowResult(row_number=row.row_number, outcome="failed", message=message))

@@ -53,6 +53,11 @@ export function setToken(token: string | null): void {
   }
 }
 
+/** The server works out calendar days ("today", "the same day") in the user's time zone. */
+function timeZoneHeader(): Record<string, string> {
+  return { "X-Time-Zone": Intl.DateTimeFormat().resolvedOptions().timeZone };
+}
+
 async function request<T>(
   path: string,
   options: RequestInit = {},
@@ -61,6 +66,7 @@ async function request<T>(
   const headers: Record<string, string> = {
     // File uploads need the browser to set the multipart boundary itself.
     ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+    ...timeZoneHeader(),
     ...(options.headers as Record<string, string>),
   };
 
@@ -236,7 +242,7 @@ export const api = {
 export async function downloadExport(): Promise<void> {
   const token = getToken();
   const response = await fetch(`${API_BASE}/connections/export.csv`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    headers: { ...timeZoneHeader(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
   });
   if (!response.ok) {
     throw new ApiError(response.status, "Couldn't download your data. Please try again.");
