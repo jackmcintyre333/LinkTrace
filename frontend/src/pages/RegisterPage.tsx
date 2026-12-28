@@ -43,7 +43,9 @@ export function RegisterPage() {
   return (
     <AuthShell>
       <h1 className="font-display text-3xl font-medium">Start your free trial</h1>
-      <p className="mt-2 text-ink-2">14 days free. Cancel anytime in two clicks.</p>
+      <p className="mt-2 text-ink-2">
+        14 days free{billingEnabled && ", card required"}. Cancel anytime in two clicks.
+      </p>
 
       <GoogleSignInButton onError={setError} />
 

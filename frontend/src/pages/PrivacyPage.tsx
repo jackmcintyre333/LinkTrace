@@ -4,7 +4,7 @@ import { CONTACT_EMAIL } from "../lib/pricing";
 export function PrivacyPage() {
   const mail = <a href={`mailto:${CONTACT_EMAIL}`} className="link">{CONTACT_EMAIL}</a>;
   return (
-    <LegalLayout title="Privacy Policy" updated="December 24, 2026">
+    <LegalLayout title="Privacy Policy" updated="December 27, 2026">
       <p>
         LinkTrace is run by Jack McIntyre in Pennsylvania, USA ("we", "us"). This page explains what we
         collect when you use linktrace.org, why, and what you can do about it. The short version: we keep
@@ -32,7 +32,8 @@ export function PrivacyPage() {
       <p>These companies process data on our behalf, only to provide the service:</p>
       <ul>
         <li><strong>Amazon Web Services</strong> hosts the app and database in the United States.</li>
-        <li><strong>Cloudflare</strong> carries traffic to the site and protects it from attacks.</li>
+        <li><strong>Cloudflare</strong> carries traffic to the site, protects it from attacks, and counts visits
+          (pages viewed, referring sites and countries).</li>
         <li><strong>Stripe</strong> handles payments, invoices and tax.</li>
         <li><strong>Resend</strong> sends reminder and account emails.</li>
         <li>

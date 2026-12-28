@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import html from "../index.html?raw";
+import nginxConf from "../nginx.conf?raw";
 
 const meta = (attr: string, key: string) =>
   html.match(new RegExp(`<meta ${attr}="${key}" content="([^"]*)"`))?.[1];
@@ -21,5 +22,14 @@ describe("index.html third-party loads", () => {
   it("does not pull stylesheets or fonts from Google Fonts", () => {
     expect(html).not.toContain("fonts.googleapis.com");
     expect(html).not.toContain("fonts.gstatic.com");
+  });
+});
+
+describe("nginx Content-Security-Policy", () => {
+  it("lets Cloudflare Web Analytics load and report", () => {
+    const csp = nginxConf.match(/Content-Security-Policy "([^"]*)"/)?.[1] ?? "";
+    // The injected script's path carries a version, so the whole host is allowed.
+    expect(csp).toMatch(/script-src [^;]*https:\/\/static\.cloudflareinsights\.com[ ;]/);
+    expect(csp).toMatch(/connect-src 'self'/);
   });
 });
