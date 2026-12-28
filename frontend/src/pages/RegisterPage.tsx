@@ -5,7 +5,8 @@ import { AuthShell } from "../components/AuthShell";
 import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { Alert } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
-import { PASSWORD_RULES, isStrongPassword } from "../lib/passwordRules";
+import { PasswordRules } from "../components/PasswordRules";
+import { isStrongPassword } from "../lib/passwordRules";
 import { redirectTo } from "../lib/redirect";
 
 export function RegisterPage() {
@@ -80,20 +81,7 @@ export function RegisterPage() {
             onChange={(e) => setPassword(e.target.value)}
             className="input"
           />
-          <ul id="password-hint" className="hint mt-2 space-y-1" aria-live="polite">
-            {PASSWORD_RULES.map((rule) => {
-              const ok = rule.test(password);
-              return (
-                <li
-                  key={rule.label}
-                  className={ok ? "text-accent" : triedSubmit ? "text-danger" : undefined}
-                >
-                  <span aria-hidden="true">{ok ? "✓" : "•"}</span> {rule.label}
-                  <span className="sr-only">{ok ? " (met)" : " (not met)"}</span>
-                </li>
-              );
-            })}
-          </ul>
+          <PasswordRules id="password-hint" password={password} showMissing={triedSubmit} />
         </div>
 
         {error && <Alert>{error}</Alert>}
