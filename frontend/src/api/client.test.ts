@@ -142,7 +142,7 @@ describe("downloadExport", () => {
     localStorage.clear();
   });
 
-  it("downloads the CSV with the token", async () => {
+  it("downloads the CSV with the token and time zone", async () => {
     setToken("tok");
     const fetchMock = vi.fn(() => Promise.resolve(new Response("a,b", { status: 200 })));
     vi.stubGlobal("fetch", fetchMock);
@@ -153,7 +153,9 @@ describe("downloadExport", () => {
 
     await downloadExport();
 
-    expect(fetchMock).toHaveBeenCalledWith("/api/connections/export.csv", { headers: { Authorization: "Bearer tok" } });
+    expect(fetchMock).toHaveBeenCalledWith("/api/connections/export.csv", {
+      headers: { Authorization: "Bearer tok", "X-Time-Zone": Intl.DateTimeFormat().resolvedOptions().timeZone },
+    });
     expect(click).toHaveBeenCalled();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:x");
   });

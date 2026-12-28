@@ -25,10 +25,10 @@ router = APIRouter(prefix="/connections", tags=["connections"], dependencies=[De
 
 
 @router.get("/export.csv")
-def export_connections(db: DbSession, user_id: CurrentUserId) -> Response:
+def export_connections(db: DbSession, user_id: CurrentUserId, user_tz: UserTz) -> Response:
     """Download everything you added. Works even after a subscription ends."""
     return Response(
-        content=export_csv(db, user_id),
+        content=export_csv(db, user_id, user_tz),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="linktrace-people.csv"'},
     )

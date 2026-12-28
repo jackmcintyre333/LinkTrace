@@ -510,6 +510,20 @@ def test_import_followup_counts_from_connected_date(client, auth_headers):
     assert _close_to_now(people["Old"]["next_followup_at"])  # past -> now
 
 
+@pytest.mark.parametrize("zone", ["America/Los_Angeles", "Pacific/Auckland"])
+def test_import_keeps_dates_on_that_day_in_the_users_time_zone(client, auth_headers, zone):
+    headers = {**auth_headers, "X-Time-Zone": zone}
+    rows = [
+        {"row_number": 2, "first_name": "Dated", "status": "connected", "connected_at": "2026-01-05"},
+        {"row_number": 3, "first_name": "Default", "status": "connected"},
+    ]
+    _commit(client, headers, rows, default_date="2026-01-07")
+    people = {c["first_name"]: c for c in client.get("/connections", headers=headers).json()}
+    for name, day in (("Dated", date(2026, 1, 5)), ("Default", date(2026, 1, 7))):
+        assert people[name]["connected_on"] == day.isoformat()
+        assert _at(people[name]["last_contacted_at"]).astimezone(ZoneInfo(zone)).date() == day
+
+
 @pytest.mark.parametrize("months", [2, 0, 24])
 def test_import_followup_months_must_be_an_allowed_value(client, auth_headers, months):
     response = client.post(

@@ -3,6 +3,7 @@
 import csv
 import io
 import re
+from datetime import UTC, tzinfo
 from uuid import UUID
 
 from sqlalchemy import select
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models.interaction import Interaction
 from app.services.connection import list_connections
+from app.services.reminder import local_day
 
 HEADER = [
     "First name",
@@ -40,8 +42,8 @@ def _safe(value: object) -> str:
     return text
 
 
-def _timeline_line(i: Interaction) -> str:
-    line = f"{i.interaction_date.date().isoformat()} {i.interaction_type}"
+def _timeline_line(i: Interaction, user_tz: tzinfo) -> str:
+    line = f"{local_day(i.interaction_date, user_tz).isoformat()} {i.interaction_type}"
     if i.outreach_method:
         line += f" via {i.outreach_method}"
     if i.status_from and i.status_to:
@@ -51,20 +53,21 @@ def _timeline_line(i: Interaction) -> str:
     return line
 
 
-def _timelines(db: Session, user_id: UUID) -> dict[UUID, str]:
+def _timelines(db: Session, user_id: UUID, user_tz: tzinfo) -> dict[UUID, str]:
     lines: dict[UUID, list[str]] = {}
     rows = db.scalars(select(Interaction).where(Interaction.user_id == user_id).order_by(Interaction.interaction_date))
     for i in rows:
-        lines.setdefault(i.connection_id, []).append(_timeline_line(i))
+        lines.setdefault(i.connection_id, []).append(_timeline_line(i, user_tz))
     return {cid: "\n".join(items) for cid, items in lines.items()}
 
 
-def export_csv(db: Session, user_id: UUID) -> str:
+def export_csv(db: Session, user_id: UUID, user_tz: tzinfo = UTC) -> str:
+    """Dates are calendar days in ``user_tz``, matching what the app shows."""
     out = io.StringIO()
     out.write("\ufeff")  # BOM: Excel otherwise misreads accented names
     writer = csv.writer(out)
     writer.writerow(HEADER)
-    timelines = _timelines(db, user_id)
+    timelines = _timelines(db, user_id, user_tz)
     for c in list_connections(db, user_id):
         writer.writerow(
             _safe(v)
@@ -78,7 +81,7 @@ def export_csv(db: Session, user_id: UUID) -> str:
                 c.linkedin_url,
                 c.status,
                 c.connected_on.isoformat() if c.connected_on else None,
-                c.next_followup_at.date().isoformat() if c.next_followup_at else None,
+                local_day(c.next_followup_at, user_tz).isoformat() if c.next_followup_at else None,
                 c.notes_summary,
                 timelines.get(c.id),
             )
