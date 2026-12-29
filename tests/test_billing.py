@@ -13,7 +13,7 @@ from sqlalchemy import select
 from app.api import deps
 from app.config import settings
 from app.models.user import User
-from app.services import stripe_gateway
+from app.services import billing, stripe_gateway
 
 
 def test_me_exposes_billing_fields(client, auth_headers):
@@ -90,24 +90,31 @@ def test_config_disabled_without_key(client):
     body = client.get("/billing/config").json()
     assert body["enabled"] is False
     assert body["trial_days"] == 14
-    assert body["founding_limit"] == 1000
 
 
-def test_config_counts_founding_spots(client, billing_on):
+def test_config_never_reveals_member_counts(client, billing_on):
     _add_founding_members(3)
     body = client.get("/billing/config").json()
-    assert body["enabled"] is True
-    assert body["founding_remaining"] == 997
+    assert body == {"enabled": True, "founding_available": True, "trial_days": 14}
+
+
+def test_founding_remaining_counts_live_members(client, billing_on):
+    _add_founding_members(3)
+    with deps._session_factory() as db:
+        assert billing.founding_remaining(db) == 997
 
 
 def test_founding_remaining_ignores_canceled(client, billing_on):
     _add_founding_members(2, status="canceled")
-    assert client.get("/billing/config").json()["founding_remaining"] == 1000
+    with deps._session_factory() as db:
+        assert billing.founding_remaining(db) == 1000
 
 
-def test_founding_remaining_never_negative(client, billing_on):
+def test_founding_unavailable_when_full(client, billing_on):
     _add_founding_members(1002)
-    assert client.get("/billing/config").json()["founding_remaining"] == 0
+    with deps._session_factory() as db:
+        assert billing.founding_remaining(db) == 0
+    assert client.get("/billing/config").json()["founding_available"] is False
 
 
 def test_checkout_founding_price_when_spots_left(client, auth_headers, billing_on, gateway):

@@ -14,10 +14,9 @@ vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ billingConfig, user
 vi.mock("../api/client", () => ({ api: { startCheckout: vi.fn() } }));
 vi.mock("../lib/redirect", () => ({ redirectTo: vi.fn() }));
 
-const config = (founding_remaining: number): BillingConfig => ({
+const config = (founding_available: boolean): BillingConfig => ({
   enabled: true,
-  founding_limit: 1000,
-  founding_remaining,
+  founding_available,
   trial_days: 14,
 });
 
@@ -32,7 +31,7 @@ function renderPage() {
 describe("StartTrialPage", () => {
   beforeEach(() => {
     vi.mocked(api.startCheckout).mockResolvedValue({ url: "https://checkout.stripe.test/s" });
-    billingConfig = config(10);
+    billingConfig = config(true);
     user = makeUser({ subscription_status: null, trial_ends_at: null });
   });
 
@@ -42,13 +41,14 @@ describe("StartTrialPage", () => {
     expect(redirectTo).toHaveBeenCalledWith("https://checkout.stripe.test/s");
   });
 
-  it("shows the founding line while spots remain", () => {
+  it("shows the founding line, without a spots-left count, while it's offered", () => {
     renderPage();
     expect(screen.getByText(/founding price/i)).toBeInTheDocument();
+    expect(screen.queryByText(/spots left/)).toBeNull();
   });
 
-  it("hides founding line when founding_remaining is 0", () => {
-    billingConfig = config(0);
+  it("hides founding line when the founding price is gone", () => {
+    billingConfig = config(false);
     renderPage();
     expect(screen.queryByText(/founding/i)).toBeNull();
     expect(screen.getByText(/\$7\.99\/mo/)).toBeInTheDocument();
@@ -65,7 +65,7 @@ describe("StartTrialPage", () => {
 
 describe("StartTrialPage errors", () => {
   beforeEach(() => {
-    billingConfig = config(10);
+    billingConfig = config(true);
     user = makeUser({ subscription_status: null });
     vi.mocked(api.startCheckout).mockReset();
   });
@@ -81,7 +81,7 @@ describe("StartTrialPage errors", () => {
   });
 
   it("shows checkout errors to a returning user, at the standard price", async () => {
-    billingConfig = config(0);
+    billingConfig = config(false);
     user = makeUser({ subscription_status: "canceled", trial_ends_at: "2026-01-01T00:00:00Z" });
     vi.mocked(api.startCheckout).mockRejectedValue(new Error("Card declined"));
     renderPage();

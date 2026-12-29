@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import { AuthShell } from "../components/AuthShell";
 import { Alert } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
-import { FOUNDING_LIMIT, FOUNDING_PRICE, STANDARD_PRICE, TRIAL_DAYS } from "../lib/pricing";
+import { FOUNDING_PRICE, STANDARD_PRICE, TRIAL_DAYS } from "../lib/pricing";
 import { redirectTo } from "../lib/redirect";
 
 /**
@@ -16,7 +16,7 @@ export function StartTrialPage() {
   const returning = user?.trial_ends_at != null;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const spots = billingConfig?.founding_remaining ?? 0;
+  const founding = billingConfig?.founding_available ?? false;
 
   const start = async () => {
     setBusy(true);
@@ -30,7 +30,7 @@ export function StartTrialPage() {
     }
   };
 
-  const price = spots > 0 ? FOUNDING_PRICE : STANDARD_PRICE;
+  const price = founding ? FOUNDING_PRICE : STANDARD_PRICE;
   if (returning) {
     return (
       <AuthShell>
@@ -57,11 +57,10 @@ export function StartTrialPage() {
   return (
     <AuthShell>
       <h1 className="font-display text-3xl font-medium">Start your {TRIAL_DAYS}-day free trial</h1>
-      {spots > 0 ? (
+      {founding ? (
         <p className="mt-3 text-ink-2">
           Then <span className="font-medium text-ink">${FOUNDING_PRICE}/mo founding price</span>, locked in for as
-          long as you stay (normally ${STANDARD_PRICE}). {spots.toLocaleString()} of{" "}
-          {FOUNDING_LIMIT.toLocaleString()} founding spots left.
+          long as you stay (normally ${STANDARD_PRICE}).
         </p>
       ) : (
         <p className="mt-3 text-ink-2">Then ${STANDARD_PRICE}/mo.</p>

@@ -34,8 +34,7 @@ describe("AuthProvider", () => {
     vi.mocked(api.me).mockReset().mockResolvedValue(makeUser());
     vi.mocked(api.billingConfig).mockReset().mockResolvedValue({
       enabled: true,
-      founding_limit: 1000,
-      founding_remaining: 10,
+      founding_available: true,
       trial_days: 14,
     });
     vi.mocked(api.login).mockReset().mockResolvedValue({ access_token: "tok" } as never);

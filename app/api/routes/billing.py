@@ -13,8 +13,9 @@ router = APIRouter(prefix="/billing", tags=["billing"])
 
 class BillingConfig(BaseModel):
     enabled: bool
-    founding_limit: int
-    founding_remaining: int
+    # Whether new subscribers still get the founding price. Deliberately not
+    # the number of spots left: that would show how many people have joined.
+    founding_available: bool
     trial_days: int
 
 
@@ -24,11 +25,10 @@ class RedirectUrl(BaseModel):
 
 @router.get("/config", response_model=BillingConfig)
 def config(db: DbSession) -> BillingConfig:
-    """Public: whether billing is on, and the real number of founding spots left."""
+    """Public: whether billing is on and whether the founding price is still offered."""
     return BillingConfig(
         enabled=billing.billing_enabled(),
-        founding_limit=billing.FOUNDING_LIMIT,
-        founding_remaining=billing.founding_remaining(db),
+        founding_available=billing.founding_remaining(db) > 0,
         trial_days=billing.TRIAL_DAYS,
     )
 

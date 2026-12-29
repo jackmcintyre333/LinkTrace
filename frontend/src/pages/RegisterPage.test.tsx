@@ -18,10 +18,9 @@ vi.mock("../api/client", () => ({
 }));
 vi.mock("../lib/redirect", () => ({ redirectTo: vi.fn() }));
 
-const config = (founding_remaining: number): BillingConfig => ({
+const config = (founding_available: boolean): BillingConfig => ({
   enabled: true,
-  founding_limit: 1000,
-  founding_remaining,
+  founding_available,
   trial_days: 14,
 });
 
@@ -38,7 +37,7 @@ describe("RegisterPage", () => {
     register.mockReset().mockResolvedValue(undefined);
     vi.mocked(api.startCheckout).mockReset().mockResolvedValue({ url: "https://checkout.stripe.test/s" });
     vi.mocked(redirectTo).mockReset();
-    billingConfig = config(900);
+    billingConfig = config(true);
   });
 
   it("asks only for email and password", () => {

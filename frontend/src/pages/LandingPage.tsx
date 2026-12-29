@@ -423,9 +423,8 @@ const TRUST = ["Security-scanned on every release", "Your data is never sold", "
 
 function Pricing() {
   const { billingConfig } = useAuth();
-  // The counter is shown only when the server told us the real number.
-  const remaining = billingConfig?.enabled ? billingConfig.founding_remaining : null;
-  const founding = remaining === null || remaining > 0;
+  // Founding price unless the server says the founding spots are gone.
+  const founding = !billingConfig?.enabled || billingConfig.founding_available;
 
   return (
     <section id="pricing" className="scroll-mt-20 border-t border-line bg-surface">
@@ -461,14 +460,6 @@ function Pricing() {
           {founding && (
             <p className="mt-2 text-sm text-ink-2">
               For the first {FOUNDING_LIMIT.toLocaleString()} members, locked in for as long as you stay.
-            </p>
-          )}
-          {remaining !== null && remaining > 0 && (
-            <p className="mt-4 inline-flex rounded-full bg-mark-soft px-3 py-1 text-sm text-mark-ink">
-              <span>
-                <span className="font-semibold">{remaining.toLocaleString()}</span> of{" "}
-                {FOUNDING_LIMIT.toLocaleString()} founding spots left
-              </span>
             </p>
           )}
           <ul className="mt-6 space-y-2.5">
