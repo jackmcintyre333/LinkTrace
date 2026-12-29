@@ -37,8 +37,7 @@ describe("trial gate", () => {
   beforeEach(() => {
     vi.mocked(api.billingConfig).mockResolvedValue({
       enabled: true,
-      founding_limit: 1000,
-      founding_remaining: 1000,
+      founding_available: true,
       trial_days: 14,
     });
   });
@@ -65,8 +64,7 @@ describe("trial gate", () => {
   it("does not gate anyone when billing is off", async () => {
     vi.mocked(api.billingConfig).mockResolvedValue({
       enabled: false,
-      founding_limit: 1000,
-      founding_remaining: 1000,
+      founding_available: true,
       trial_days: 14,
     });
     vi.mocked(api.me).mockResolvedValue(makeUser({ subscription_status: null }));
@@ -80,8 +78,7 @@ describe("routing", () => {
     localStorage.clear();
     vi.mocked(api.billingConfig).mockResolvedValue({
       enabled: true,
-      founding_limit: 1000,
-      founding_remaining: 1000,
+      founding_available: true,
       trial_days: 14,
     });
   });

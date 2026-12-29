@@ -569,7 +569,7 @@ For the full stack in Docker (production build + nginx), use `docker compose up 
 | POST | `/connections/import/remap` | Yes | Re-read the same sheet with a different column mapping |
 | POST | `/connections/import` | Yes | Create the reviewed rows; returns per-row created / duplicate / failed |
 | GET | `/connections/export.csv` | Yes | Download everything as a CSV the importer reads back |
-| GET | `/billing/config` | No | Billing on/off, trial length, founding spots left |
+| GET | `/billing/config` | No | Billing on/off, trial length, whether the founding price is still offered (never the count) |
 | POST | `/billing/checkout` | Yes | Stripe Checkout URL for the 14-day trial |
 | POST | `/billing/portal` | Yes | Stripe billing portal URL (cancel, change card) |
 | POST | `/billing/webhook` | Stripe signature | Subscription changes from Stripe |
@@ -720,8 +720,9 @@ change card, invoices), receipts and the "your trial ends soon" email.
    status is `trialing`, `active` or `past_due`. Reads and
    `GET /connections/export.csv` always work.
 
-A founding spot is held while its subscription is live; the public
-`GET /billing/config` returns the real number left, which the front page shows.
+A founding spot is held while its subscription is live. The public
+`GET /billing/config` only says whether the founding price is still offered;
+the number of spots left (and so the number of members) is never shown.
 
 Code: `app/services/billing.py` (rules), `app/services/stripe_gateway.py` (the
 only module that imports `stripe`), `app/api/routes/billing.py`.

@@ -7,15 +7,14 @@ import { LandingPage } from "./LandingPage";
 let billingConfig: BillingConfig | null = null;
 vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ billingConfig }) }));
 
-const config = (founding_remaining: number): BillingConfig => ({
+const config = (founding_available: boolean): BillingConfig => ({
   enabled: true,
-  founding_limit: 1000,
-  founding_remaining,
+  founding_available,
   trial_days: 14,
 });
 
 beforeEach(() => {
-  billingConfig = config(1000);
+  billingConfig = config(true);
 });
 
 function renderPage() {
@@ -56,15 +55,15 @@ describe("LandingPage footer", () => {
 });
 
 describe("LandingPage pricing", () => {
-  it("shows live founding count", () => {
-    billingConfig = config(973);
+  it("shows the founding price without a spots-left count", () => {
+    billingConfig = config(true);
     renderPage();
-    expect(screen.getByText(/founding spots left/)).toHaveTextContent("973 of 1,000 founding spots left");
+    expect(screen.queryByText(/spots left/)).toBeNull();
     expect(screen.getByText("$4.99")).toBeInTheDocument();
     expect(screen.getByText("$7.99")).toHaveClass("line-through");
   });
 
-  it("hides counter when config fails", () => {
+  it("shows the founding price when config fails", () => {
     billingConfig = null;
     renderPage();
     expect(screen.queryByText(/founding spots left/)).toBeNull();
@@ -72,7 +71,7 @@ describe("LandingPage pricing", () => {
   });
 
   it("shows standard price when founding full", () => {
-    billingConfig = config(0);
+    billingConfig = config(false);
     renderPage();
     expect(screen.queryByText(/founding spots left/)).toBeNull();
     expect(screen.queryByText("$4.99")).toBeNull();

@@ -37,11 +37,11 @@ export interface User {
   has_password: boolean;
 }
 
-/** GET /billing/config: public, so the front page can show the founding count. */
+/** GET /billing/config: public, so the front page can show the right price. */
 export interface BillingConfig {
   enabled: boolean;
-  founding_limit: number;
-  founding_remaining: number;
+  /** Whether new subscribers still get the founding price. */
+  founding_available: boolean;
   trial_days: number;
 }
 
