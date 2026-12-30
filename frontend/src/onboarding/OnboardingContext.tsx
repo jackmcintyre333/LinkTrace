@@ -105,7 +105,23 @@ function waitForAnchor(names: string[], timeout: number, signal: AbortSignal): P
   });
 }
 
-/** "Skip tour" sits in every popover's footer, next to the progress text. */
+/** A thin bar across the top of the footer; no "3 of 19", which made the tour feel long. */
+function setProgressBar(popover: PopoverDOM, done: number, total: number) {
+  let bar = popover.footer.querySelector<HTMLElement>(".lt-tour-progress");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.className = "lt-tour-progress";
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-label", "Tour progress");
+    bar.append(document.createElement("span"));
+    popover.footer.prepend(bar);
+  }
+  const pct = total > 0 ? Math.round((done / total) * 100) : 100;
+  bar.setAttribute("aria-valuenow", String(pct));
+  bar.firstElementChild!.setAttribute("style", `width: ${pct}%`);
+}
+
+/** "Skip tour" sits in every popover's footer, under the progress bar. */
 function addSkipLink(popover: PopoverDOM, onSkip: () => void) {
   if (popover.footer.querySelector(".lt-tour-skip")) return;
   const skip = document.createElement("button");
@@ -302,8 +318,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
           title: copy.title,
           description: copy.description,
           showButtons: step.final ? ["next", "close"] : step.waitForUser ? ["previous", "close"] : ["next", "previous", "close"],
-          showProgress: true,
-          progressText: `${index} of ${total}`,
+          showProgress: false,
           prevBtnText: "Back",
           closeBtnLabel: "Close tour",
           popoverClass: classes.join(" "),
@@ -320,6 +335,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
               label.textContent = section;
               popover.wrapper.insertBefore(label, popover.title);
             }
+            setProgressBar(popover, index, total);
             if (!step.final) addSkipLink(popover, () => actions.current.skip());
           },
         },
