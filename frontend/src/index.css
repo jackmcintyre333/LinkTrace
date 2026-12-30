@@ -363,13 +363,19 @@
   gap: 0.5rem 0.875rem;
   margin-top: 1.25rem;
 }
-.lt-tour .driver-popover-progress-text {
-  font-size: 12px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-ink-3);
+.lt-tour .lt-tour-progress {
+  flex-basis: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-sunken);
+}
+.lt-tour .lt-tour-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transition: width 250ms ease;
 }
 .lt-tour .lt-tour-skip {
   cursor: pointer;

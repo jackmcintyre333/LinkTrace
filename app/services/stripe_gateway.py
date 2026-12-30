@@ -37,6 +37,8 @@ def create_checkout_session(customer_id: str, price_id: str, trial_days: int | N
         "client_reference_id": str(user_id),
         "line_items": [{"price": price_id, "quantity": 1}],
         "payment_method_collection": "always",
+        # "Add promotion code" box; codes are made in the Stripe Dashboard.
+        "allow_promotion_codes": True,
         "subscription_data": subscription_data,
         # Express consent to the auto-renewing terms (California ARL); the
         # Terms URL is set in the Stripe Dashboard's public details.

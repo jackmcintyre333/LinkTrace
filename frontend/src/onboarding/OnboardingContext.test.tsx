@@ -126,7 +126,8 @@ describe("onboarding tour", () => {
     renderApp();
     await userEvent.click(await screen.findByRole("button", { name: "Start tour" }));
     expect(await popoverTitle("Today")).toBeInTheDocument();
-    expect(screen.getByText("1 of 19")).toBeInTheDocument();
+    expect(screen.queryByText("1 of 19")).not.toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Tour progress" })).toHaveAttribute("aria-valuenow", "5");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await popoverTitle("What's on Today")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Skip tour" }));
