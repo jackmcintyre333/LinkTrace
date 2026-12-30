@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
+import { readStashedCoupon, stashCoupon } from "../lib/coupon";
 import { redirectTo } from "../lib/redirect";
 import { makeUser } from "../test/fixtures";
 import type { BillingConfig, User } from "../types";
@@ -33,6 +34,30 @@ describe("StartTrialPage", () => {
     vi.mocked(api.startCheckout).mockResolvedValue({ url: "https://checkout.stripe.test/s" });
     billingConfig = config(true);
     user = makeUser({ subscription_status: null, trial_ends_at: null });
+    sessionStorage.clear();
+  });
+
+  it("sends a coupon code to checkout", async () => {
+    renderPage();
+    await userEvent.click(screen.getByRole("button", { name: "Have a coupon code?" }));
+    await userEvent.type(screen.getByLabelText("Coupon code"), "FREEFOREVER");
+    await userEvent.click(screen.getByRole("button", { name: "Start free trial" }));
+    expect(api.startCheckout).toHaveBeenCalledWith("FREEFOREVER");
+  });
+
+  it("picks up a coupon refused at sign-up, with the reason", async () => {
+    stashCoupon("NOPE", "That coupon code isn't valid.");
+    renderPage();
+    expect(screen.getByLabelText("Coupon code")).toHaveValue("NOPE");
+    expect(screen.getByText("That coupon code isn't valid.")).toBeInTheDocument();
+    expect(readStashedCoupon()).toBeNull();
+  });
+
+  it("picks up a coupon refused after the page is already showing", async () => {
+    renderPage();
+    act(() => stashCoupon("NOPE", "That coupon code isn't valid."));
+    expect(await screen.findByText("That coupon code isn't valid.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Coupon code")).toHaveValue("NOPE");
   });
 
   it("starts checkout", async () => {

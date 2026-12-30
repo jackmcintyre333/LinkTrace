@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
+import { readStashedCoupon } from "../lib/coupon";
 import { redirectTo } from "../lib/redirect";
 import type { BillingConfig } from "../types";
 import { RegisterPage } from "./RegisterPage";
@@ -38,6 +39,43 @@ describe("RegisterPage", () => {
     vi.mocked(api.startCheckout).mockReset().mockResolvedValue({ url: "https://checkout.stripe.test/s" });
     vi.mocked(redirectTo).mockReset();
     billingConfig = config(true);
+    sessionStorage.clear();
+  });
+
+  async function signUp(coupon?: string) {
+    await userEvent.type(screen.getByLabelText(/email/i), "new@example.com");
+    await userEvent.type(screen.getByLabelText(/password/i), "Securepass123!");
+    if (coupon) {
+      await userEvent.click(screen.getByRole("button", { name: "Have a coupon code?" }));
+      await userEvent.type(screen.getByLabelText("Coupon code"), coupon);
+    }
+    await userEvent.click(screen.getByRole("button", { name: /start free trial/i }));
+  }
+
+  it("sends a coupon code to checkout", async () => {
+    renderPage();
+    await signUp(" FRIEND ");
+    expect(api.startCheckout).toHaveBeenCalledWith("FRIEND");
+    expect(redirectTo).toHaveBeenCalledWith("https://checkout.stripe.test/s");
+  });
+
+  it("checks out without a coupon when none is given", async () => {
+    renderPage();
+    await signUp();
+    expect(api.startCheckout).toHaveBeenCalledWith(undefined);
+  });
+
+  it("hands a refused coupon to the start-trial page", async () => {
+    vi.mocked(api.startCheckout).mockRejectedValue(new Error("That coupon code isn't valid."));
+    renderPage();
+    await signUp("NOPE");
+    expect(readStashedCoupon()).toEqual({ code: "NOPE", error: "That coupon code isn't valid." });
+  });
+
+  it("hides the coupon link when billing is off", () => {
+    billingConfig = null;
+    renderPage();
+    expect(screen.queryByRole("button", { name: "Have a coupon code?" })).toBeNull();
   });
 
   it("asks only for email and password", () => {

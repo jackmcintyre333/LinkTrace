@@ -26,8 +26,39 @@ def create_customer(email: str, user_id: UUID) -> str:
     return customer.id
 
 
-def create_checkout_session(customer_id: str, price_id: str, trial_days: int | None, user_id: UUID) -> str:
-    """Hosted checkout for one subscription. The card is collected even during a trial."""
+def find_promotion_code(code: str) -> tuple[str, bool] | None:
+    """An active promotion code by what the customer types (case-insensitive).
+
+    Returns its id and whether it is free forever (100% off, no end date).
+    """
+    codes = stripe.PromotionCode.list(
+        api_key=settings.stripe_secret_key,
+        code=code,
+        active=True,
+        limit=1,
+        expand=["data.promotion.coupon"],
+    )
+    if not codes.data:
+        return None
+    promo = codes.data[0]
+    coupon = promo.promotion.coupon
+    free_forever = coupon is not None and coupon.percent_off == 100 and coupon.duration == "forever"
+    return promo.id, free_forever
+
+
+def create_checkout_session(
+    customer_id: str,
+    price_id: str,
+    trial_days: int | None,
+    user_id: UUID,
+    promotion_code_id: str | None = None,
+    free_forever: bool = False,
+) -> str:
+    """Hosted checkout for one subscription.
+
+    The card is collected even during a trial, unless the promotion code makes
+    the subscription free forever.
+    """
     subscription_data: dict = {"metadata": {"user_id": str(user_id)}}
     if trial_days:
         subscription_data["trial_period_days"] = trial_days
@@ -36,9 +67,9 @@ def create_checkout_session(customer_id: str, price_id: str, trial_days: int | N
         "customer": customer_id,
         "client_reference_id": str(user_id),
         "line_items": [{"price": price_id, "quantity": 1}],
-        "payment_method_collection": "always",
-        # "Add promotion code" box; codes are made in the Stripe Dashboard.
-        "allow_promotion_codes": True,
+        # A trial owes $0 today too, so "if_required" would skip the card for
+        # every trial: only a free-forever code skips it.
+        "payment_method_collection": "if_required" if free_forever else "always",
         "subscription_data": subscription_data,
         # Express consent to the auto-renewing terms (California ARL); the
         # Terms URL is set in the Stripe Dashboard's public details.
@@ -47,6 +78,11 @@ def create_checkout_session(customer_id: str, price_id: str, trial_days: int | N
         "success_url": f"{_base_url()}/welcome",
         "cancel_url": f"{_base_url()}/start-trial",
     }
+    if promotion_code_id:
+        params["discounts"] = [{"promotion_code": promotion_code_id}]
+    else:
+        # Stripe's own "Add promotion code" box; it can't be combined with discounts.
+        params["allow_promotion_codes"] = True
     if settings.stripe_automatic_tax:
         # Stripe Tax needs the customer's address; save what Checkout collects.
         params["customer_update"] = {"address": "auto"}

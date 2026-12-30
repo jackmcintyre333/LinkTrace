@@ -48,6 +48,8 @@ FORGOT_PASSWORD_PER_IP = Limit("forgot-ip", 10, 60 * 60)
 CHANGE_PASSWORD_PER_USER = Limit("change-password-user", 5, 15 * 60)
 # Each subscribe call can send a confirmation email.
 SUBSCRIBE_PER_USER = Limit("subscribe-user", 3, 60 * 60)
+# Guessing coupon codes (each try is a Stripe API call).
+CHECKOUT_PER_USER = Limit("checkout-user", 20, 60 * 60)
 
 
 async def check(redis: OptionalRedis, limit: Limit, subject: str) -> None:
@@ -110,6 +112,10 @@ async def limit_change_password(user_id: CurrentUserId, redis: RedisDep) -> None
 
 async def limit_subscribe(user_id: CurrentUserId, redis: RedisDep) -> None:
     await check(redis, SUBSCRIBE_PER_USER, str(user_id))
+
+
+async def limit_checkout(user_id: CurrentUserId, redis: RedisDep) -> None:
+    await check(redis, CHECKOUT_PER_USER, str(user_id))
 
 
 async def limit_enrich(user_id: CurrentUserId, request: Request, redis: RedisDep) -> None:

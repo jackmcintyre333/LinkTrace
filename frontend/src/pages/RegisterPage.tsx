@@ -2,17 +2,20 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { AuthShell } from "../components/AuthShell";
+import { CouponField } from "../components/CouponField";
 import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { Alert } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { PasswordRules } from "../components/PasswordRules";
 import { isStrongPassword } from "../lib/passwordRules";
+import { stashCoupon } from "../lib/coupon";
 import { redirectTo } from "../lib/redirect";
 
 export function RegisterPage() {
   const { register, billingEnabled } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [coupon, setCoupon] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   // Show the checklist as a warning only after a submit attempt.
@@ -31,8 +34,15 @@ export function RegisterPage() {
       // With billing on, the trial starts on Stripe's page; otherwise the
       // signed-in user is sent to the app by the public-only route.
       if (billingEnabled) {
-        const { url } = await api.startCheckout();
-        redirectTo(url);
+        const code = coupon.trim();
+        try {
+          const { url } = await api.startCheckout(code || undefined);
+          redirectTo(url);
+        } catch (err) {
+          // Signed in by now, so this page is about to give way to start-trial.
+          if (code) stashCoupon(code, err instanceof Error ? err.message : "That coupon code isn't valid.");
+          throw err;
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed");
@@ -48,7 +58,7 @@ export function RegisterPage() {
         14 days free{billingEnabled && ", card required"}. Cancel anytime in two clicks.
       </p>
 
-      <GoogleSignInButton onError={setError} />
+      <GoogleSignInButton onError={setError} coupon={coupon} />
 
       <form onSubmit={handleSubmit} className="mt-8 space-y-5">
         <div>
@@ -83,6 +93,8 @@ export function RegisterPage() {
           />
           <PasswordRules id="password-hint" password={password} showMissing={triedSubmit} />
         </div>
+
+        {billingEnabled && <CouponField value={coupon} onChange={setCoupon} />}
 
         {error && <Alert>{error}</Alert>}
 

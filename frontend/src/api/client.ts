@@ -153,7 +153,11 @@ export const api = {
 
   billingConfig: () => request<BillingConfig>("/billing/config", {}),
 
-  startCheckout: () => request<{ url: string }>("/billing/checkout", { method: "POST" }),
+  startCheckout: (coupon?: string) =>
+    request<{ url: string }>("/billing/checkout", {
+      method: "POST",
+      ...(coupon ? { body: JSON.stringify({ coupon }) } : {}),
+    }),
 
   openPortal: () => request<{ url: string }>("/billing/portal", { method: "POST" }),
 
