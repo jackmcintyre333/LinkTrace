@@ -8,6 +8,7 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
+import stripe
 from sqlalchemy import select
 
 from app.api import deps
@@ -50,8 +51,27 @@ def gateway(monkeypatch):
         calls["customers"].append((email, user_id))
         return f"cus_{len(calls['customers'])}"
 
-    def create_checkout_session(customer_id, price_id, trial_days, user_id):
-        calls["checkouts"].append({"customer": customer_id, "price": price_id, "trial_days": trial_days})
+    promos = {
+        "FRIEND": ("promo_friend", False),
+        "FREEFOREVER": ("promo_free", True),
+        "OTHERUSER": ("promo_other", False),
+    }
+
+    def find_promotion_code(code):
+        return promos.get(code.upper())
+
+    def create_checkout_session(customer_id, price_id, trial_days, user_id, promotion_code_id=None, free_forever=False):
+        if promotion_code_id == "promo_other":
+            raise stripe.InvalidRequestError("This promotion code cannot be redeemed by this customer.", "discounts")
+        calls["checkouts"].append(
+            {
+                "customer": customer_id,
+                "price": price_id,
+                "trial_days": trial_days,
+                "promo": promotion_code_id,
+                "free_forever": free_forever,
+            }
+        )
         return "https://checkout.stripe.test/session"
 
     def create_portal_session(customer_id):
@@ -60,6 +80,7 @@ def gateway(monkeypatch):
 
     monkeypatch.setattr(stripe_gateway, "create_customer", create_customer)
     monkeypatch.setattr(stripe_gateway, "create_checkout_session", create_checkout_session)
+    monkeypatch.setattr(stripe_gateway, "find_promotion_code", find_promotion_code)
     monkeypatch.setattr(stripe_gateway, "create_portal_session", create_portal_session)
     return calls
 
@@ -159,6 +180,39 @@ def test_checkout_unavailable_when_billing_off(client, auth_headers, gateway):
 
 def test_checkout_requires_auth(client, billing_on):
     assert client.post("/billing/checkout").status_code in (401, 403)
+
+
+def test_checkout_without_coupon_has_no_discount(client, auth_headers, billing_on, gateway):
+    client.post("/billing/checkout", headers=auth_headers, json={"coupon": "   "})
+    assert gateway["checkouts"][0]["promo"] is None
+    assert gateway["checkouts"][0]["free_forever"] is False
+
+
+def test_checkout_applies_coupon_and_keeps_card(client, auth_headers, billing_on, gateway):
+    resp = client.post("/billing/checkout", headers=auth_headers, json={"coupon": " friend "})
+    assert resp.status_code == 200, resp.text
+    (checkout,) = gateway["checkouts"]
+    assert checkout["promo"] == "promo_friend"
+    assert checkout["free_forever"] is False
+    assert checkout["trial_days"] == 14
+
+
+def test_checkout_free_forever_coupon_skips_card(client, auth_headers, billing_on, gateway):
+    client.post("/billing/checkout", headers=auth_headers, json={"coupon": "FREEFOREVER"})
+    assert gateway["checkouts"][0]["free_forever"] is True
+
+
+def test_checkout_rejects_unknown_coupon(client, auth_headers, billing_on, gateway):
+    resp = client.post("/billing/checkout", headers=auth_headers, json={"coupon": "NOPE"})
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "That coupon code isn't valid."
+    assert gateway["checkouts"] == []
+
+
+def test_checkout_rejects_coupon_stripe_refuses(client, auth_headers, billing_on, gateway):
+    resp = client.post("/billing/checkout", headers=auth_headers, json={"coupon": "OTHERUSER"})
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "That coupon code isn't valid."
 
 
 def test_portal_requires_customer(client, auth_headers, billing_on, gateway):

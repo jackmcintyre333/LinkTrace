@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { stashCoupon } from "../lib/coupon";
 import { redirectTo } from "../lib/redirect";
 
 const GSI_SRC = "https://accounts.google.com/gsi/client";
@@ -50,7 +51,13 @@ function loadGsi(): Promise<void> {
  * "Continue with Google". Renders nothing when the server has Google sign-in
  * off. A new account goes on to Stripe checkout, as email sign-up does.
  */
-export function GoogleSignInButton({ onError }: { onError: (message: string | null) => void }) {
+export function GoogleSignInButton({
+  onError,
+  coupon = "",
+}: {
+  onError: (message: string | null) => void;
+  coupon?: string;
+}) {
   const { loginWithGoogle, billingEnabled } = useAuth();
   const ref = useRef<HTMLDivElement>(null);
   const [clientId, setClientId] = useState<string | null>(null);
@@ -59,8 +66,8 @@ export function GoogleSignInButton({ onError }: { onError: (message: string | nu
   const [ready, setReady] = useState(false);
 
   // Read through a ref so Google's callback always sees the latest values.
-  const latest = useRef({ loginWithGoogle, billingEnabled, onError });
-  latest.current = { loginWithGoogle, billingEnabled, onError };
+  const latest = useRef({ loginWithGoogle, billingEnabled, onError, coupon });
+  latest.current = { loginWithGoogle, billingEnabled, onError, coupon };
 
   useEffect(() => {
     let cancelled = false;
@@ -98,13 +105,19 @@ export function GoogleSignInButton({ onError }: { onError: (message: string | nu
         gid.initialize({
           client_id: clientId,
           callback: async ({ credential }) => {
-            const { loginWithGoogle, billingEnabled, onError } = latest.current;
+            const { loginWithGoogle, billingEnabled, onError, coupon } = latest.current;
             onError(null);
             try {
               const { created } = await loginWithGoogle(credential);
               if (created && billingEnabled) {
-                const { url } = await api.startCheckout();
-                redirectTo(url);
+                const code = coupon.trim();
+                try {
+                  const { url } = await api.startCheckout(code || undefined);
+                  redirectTo(url);
+                } catch (err) {
+                  if (code) stashCoupon(code, err instanceof Error ? err.message : "That coupon code isn't valid.");
+                  throw err;
+                }
               }
             } catch (err) {
               onError(err instanceof Error ? err.message : "Google sign-in failed");
